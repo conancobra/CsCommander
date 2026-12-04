@@ -32,7 +32,9 @@ public final class ArchiveService {
                             return FileVisitResult.CONTINUE;
                         }
                         @Override public FileVisitResult visitFile(Path file, java.nio.file.attribute.BasicFileAttributes attrs) throws IOException {
-                            addEntry(zip, root, file, false, buffer);
+                            if (!file.toAbsolutePath().normalize().equals(output)) {
+                                addEntry(zip, root, file, false, buffer);
+                            }
                             return FileVisitResult.CONTINUE;
                         }
                     });
@@ -44,7 +46,7 @@ public final class ArchiveService {
     }
 
     private static void addEntry(ZipOutputStream zip, Path root, Path item, boolean directory, byte[] buffer) throws IOException {
-        String name = root.getFileName() + "/" + root.relativize(item).toString().replace('\\\\', '/');
+        String name = root.getFileName() + "/" + root.relativize(item).toString().replace('\\', '/');
         if (directory) {
             if (!name.endsWith("/")) name += "/";
             zip.putNextEntry(new ZipEntry(name));
@@ -68,7 +70,11 @@ public final class ArchiveService {
         try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(archive))) {
             ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
-                Path output = targetRoot.resolve(entry.getName()).normalize();
+                String entryName = entry.getName().replace('\\', '/');
+                if (entryName.startsWith("/") || entryName.matches("^[A-Za-z]:.*")) {
+                    throw new IOException("Unsafe ZIP entry path: " + entry.getName());
+                }
+                Path output = targetRoot.resolve(entryName).normalize();
                 if (!output.startsWith(targetRoot)) {
                     throw new IOException("Unsafe ZIP entry path: " + entry.getName());
                 }
