@@ -1,14 +1,24 @@
-name: Build
+name: Build executable packages
 
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  build:
+    name: Build on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: CsCommander-Windows
+          - os: ubuntu-latest
+            artifact: CsCommander-Linux
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Set up Java 27
@@ -17,5 +27,14 @@ jobs:
           distribution: temurin
           java-version: '27'
           cache: maven
-      - name: Verify with Maven
+      - name: Build executable JAR and run tests
         run: mvn --batch-mode clean verify
+      - name: Upload executable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            target/cscommander-0.2.1-beta.jar
+            run-windows.bat
+            run-linux.sh
+          if-no-files-found: error
