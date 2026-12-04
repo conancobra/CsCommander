@@ -1,14 +1,15 @@
 # CsCommander
 
-CsCommander is an independent desktop file-manager project inspired by the observable workflows of classic dual-pane commander applications, including Total Commander for Android. It is not affiliated with or endorsed by Ghisler Software. No proprietary Total Commander source code, assets, or branding are included.
+CsCommander is an independent desktop file manager inspired by the observable workflows of classic dual-pane commander applications, including Total Commander for Android. It is not affiliated with or endorsed by Ghisler Software. No proprietary Total Commander source code, assets, or branding are included.
 
 ## Technology
 - Java 27
 - Maven 3.9+
 - JavaFX 27
 - JUnit 5
+- Modular Java application with a platform-specific runtime image
 
-## Current milestone: 0.2.1-beta — Executable pilot
+## Current milestone: 0.2.2-beta — Standalone desktop pilot
 - Two independent file panels with separate current paths
 - Directory navigation, parent navigation, direct path entry and directory chooser
 - File/folder listing with size and modification date
@@ -23,36 +24,38 @@ CsCommander is an independent desktop file-manager project inspired by the obser
 - ZIP creation and safe extraction (path traversal protection)
 - Keyboard shortcuts: F5 copy, F6 move, F7 new folder, F8/Delete delete, Enter open, Backspace parent, Tab switch panel
 
-## Run the application
+## Download and start — no separate Java installation required
 
-The build now creates a self-contained executable JAR with a Main-Class manifest entry. JavaFX is bundled into the JAR. Since JavaFX native libraries differ by operating system, build/download the matching package for Windows or Linux.
+Every successful GitHub Actions build creates a self-contained application for its operating system. The package includes its own Java runtime and JavaFX libraries.
 
-### Windows
-Install Java 27, download the Windows build artifact, then run:
+1. Open the repository's **Actions** tab.
+2. Open the latest successful **Build desktop applications** run.
+3. Download the matching artifact:
+   - `CsCommander-Windows-x64` for Windows 10/11 64-bit
+   - `CsCommander-Linux-x64` for Linux 64-bit
+4. Extract the downloaded ZIP completely.
+5. Start the application:
+   - Windows: open `CsCommander/bin/CsCommander.exe`
+   - Linux: run `./CsCommander/bin/CsCommander`
 
-```powershell
-java -jar cscommander-0.2.1-beta.jar
-```
+The runtime package is operating-system-specific. Do not use the Windows package on Linux or vice versa. The ZIP contains the full runtime image; do not move the executable out of its folder.
 
-Or use run-windows.bat when the JAR is in the target folder.
+## Build from source
 
-### Linux
-Install Java 27, download the Linux build artifact, make the script executable and run:
-
-```bash
-chmod +x run-linux.sh
-java -jar target/cscommander-0.2.1-beta.jar
-```
-
-### Build from source
 Requirements: JDK 27 and Maven 3.9 or newer.
 
 ```bash
 mvn --batch-mode clean verify
-java -jar target/cscommander-0.2.1-beta.jar
+mvn --batch-mode javafx:jlink
 ```
 
-GitHub Actions builds and publishes separate Windows and Linux artifacts for each push to main. Open the repository's Actions tab, select the successful build, and download the matching artifact under Artifacts.
+The self-contained application image is written to `target/CsCommander/`; the zipped runtime is written to `target/CsCommander-runtime.zip`.
+
+To run the application directly from the source project during development:
+
+```bash
+mvn javafx:run
+```
 
 FTP/SFTP/SMB/WebDAV, RAR support, full-content search, editor, media player, cloud integrations, operation queues/progress and advanced customization are not yet implemented.
 
@@ -69,7 +72,7 @@ FTP/SFTP/SMB/WebDAV, RAR support, full-content search, editor, media player, clo
 10. Phase 10 — Automated tests, packaging, security and release hardening
 
 ## Reference notes
-The supplied decompiler archive identifies the Android package com.ghisler.android.TotalCommander and includes TotalCommander.java, FileOperationService.java, ConfigurationActivity.java, DirBrowseActivity.java, media-player classes, Android manifest/resources, German help and Smali output. Its ANDROID-RECONSTRUCTION.txt explicitly warns that Java reconstruction is incomplete and generated bodies are not guaranteed semantically equivalent. CsCommander therefore targets documented and observable behavior rather than copying decompiled implementation details.
+The supplied decompiler archive identifies the Android package `com.ghisler.android.TotalCommander` and includes `TotalCommander.java`, `FileOperationService.java`, `ConfigurationActivity.java`, `DirBrowseActivity.java`, media-player classes, Android manifest/resources, German help and Smali output. Its reconstruction notes warn that Java reconstruction is incomplete and generated bodies are not guaranteed semantically equivalent. CsCommander therefore targets documented and observable behavior rather than copying decompiled implementation details.
 
 ## License
-MIT. See LICENSE.
+MIT. See [LICENSE](LICENSE).
