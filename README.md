@@ -8,7 +8,7 @@ CsCommander is an independent desktop file-manager project inspired by the obser
 - JavaFX 27
 - JUnit 5
 
-## Current milestone: 0.2.0-beta — Pilot
+## Current milestone: 0.2.1-beta — Executable pilot
 - Two independent file panels with separate current paths
 - Directory navigation, parent navigation, direct path entry and directory chooser
 - File/folder listing with size and modification date
@@ -19,17 +19,42 @@ CsCommander is an independent desktop file-manager project inspired by the obser
 - Create folder
 - Rename and properties from the row context menu
 - Hidden-file toggle
+- Live filename filter in each panel
+- ZIP creation and safe extraction (path traversal protection)
 - Keyboard shortcuts: F5 copy, F6 move, F7 new folder, F8/Delete delete, Enter open, Backspace parent, Tab switch panel
 
-FTP/SFTP/SMB/WebDAV, RAR support, full-content search, editor, media player, cloud integrations, operation queues/progress and advanced customization are not yet implemented. ZIP creation and extraction are included in this pilot.
+## Run the application
 
-## Build and run
-Requirements: JDK 27 and Maven 3.9 or newer. On Windows run `run-windows.bat`; on Linux run `chmod +x run-linux.sh && ./run-linux.sh`.
+The build now creates a self-contained executable JAR with a Main-Class manifest entry. JavaFX is bundled into the JAR. Since JavaFX native libraries differ by operating system, build/download the matching package for Windows or Linux.
+
+### Windows
+Install Java 27, download the Windows build artifact, then run:
+
+```powershell
+java -jar cscommander-0.2.1-beta.jar
+```
+
+Or use run-windows.bat when the JAR is in the target folder.
+
+### Linux
+Install Java 27, download the Linux build artifact, make the script executable and run:
 
 ```bash
-mvn clean verify
-mvn javafx:run
+chmod +x run-linux.sh
+java -jar target/cscommander-0.2.1-beta.jar
 ```
+
+### Build from source
+Requirements: JDK 27 and Maven 3.9 or newer.
+
+```bash
+mvn --batch-mode clean verify
+java -jar target/cscommander-0.2.1-beta.jar
+```
+
+GitHub Actions builds and publishes separate Windows and Linux artifacts for each push to main. Open the repository's Actions tab, select the successful build, and download the matching artifact under Artifacts.
+
+FTP/SFTP/SMB/WebDAV, RAR support, full-content search, editor, media player, cloud integrations, operation queues/progress and advanced customization are not yet implemented.
 
 ## Roadmap
 1. Phase 1 — Core dual-pane file manager (current)
@@ -44,7 +69,7 @@ mvn javafx:run
 10. Phase 10 — Automated tests, packaging, security and release hardening
 
 ## Reference notes
-The supplied decompiler archive identifies the Android package `com.ghisler.android.TotalCommander` and includes `TotalCommander.java`, `FileOperationService.java`, `ConfigurationActivity.java`, `DirBrowseActivity.java`, media-player classes, Android manifest/resources, German help and Smali output. Its `ANDROID-RECONSTRUCTION.txt` explicitly warns that Java reconstruction is incomplete and generated bodies are not guaranteed semantically equivalent. CsCommander therefore targets documented and observable behavior rather than copying decompiled implementation details.
+The supplied decompiler archive identifies the Android package com.ghisler.android.TotalCommander and includes TotalCommander.java, FileOperationService.java, ConfigurationActivity.java, DirBrowseActivity.java, media-player classes, Android manifest/resources, German help and Smali output. Its ANDROID-RECONSTRUCTION.txt explicitly warns that Java reconstruction is incomplete and generated bodies are not guaranteed semantically equivalent. CsCommander therefore targets documented and observable behavior rather than copying decompiled implementation details.
 
 ## License
-MIT. See [LICENSE](LICENSE).
+MIT. See LICENSE.
