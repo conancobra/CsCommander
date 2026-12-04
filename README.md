@@ -8,7 +8,7 @@ CsCommander is an independent desktop file-manager project inspired by the obser
 - JavaFX 27
 - JUnit 5
 
-## Current milestone: 0.1.0 — Phase 1 foundation
+## Current milestone: 0.2.0-beta — Pilot
 - Two independent file panels with separate current paths
 - Directory navigation, parent navigation, direct path entry and directory chooser
 - File/folder listing with size and modification date
@@ -21,7 +21,7 @@ CsCommander is an independent desktop file-manager project inspired by the obser
 - Hidden-file toggle
 - Keyboard shortcuts: F5 copy, F6 move, F7 new folder, F8/Delete delete, Enter open, Backspace parent, Tab switch panel
 
-Network providers, archives, search, editor, media player, cloud integrations and customization are planned, not yet implemented.
+FTP/SFTP/SMB/WebDAV, RAR support, full-content search, editor, media player, cloud integrations, operation queues/progress and advanced customization are not yet implemented. ZIP creation and extraction are included in this pilot.
 
 ## Build and run
 Requirements: JDK 27 and Maven 3.9 or newer.
