@@ -131,29 +131,11 @@ public class CsCommanderApp extends Application {
     }
 
     private void copyPath(Path source, Path target) throws IOException {
-        if (Files.isDirectory(source)) {
-            Files.walkFileTree(source, new SimpleFileVisitor<>() {
-                @Override public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
-                    Files.createDirectories(target.resolve(source.relativize(dir)));
-                    return FileVisitResult.CONTINUE;
-                }
-                @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                    Files.copy(file, target.resolve(source.relativize(file)),
-                            StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
-                    return FileVisitResult.CONTINUE;
-                }
-            });
-        } else {
-            Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
-        }
+        com.cscommander.fs.FileOperations.copy(source, target);
     }
 
     private void movePath(Path source, Path target) throws IOException {
-        try { Files.move(source, target, StandardCopyOption.REPLACE_EXISTING); }
-        catch (AtomicMoveNotSupportedException ex) {
-            copyPath(source, target);
-            deleteTree(source);
-        }
+        com.cscommander.fs.FileOperations.move(source, target);
     }
 
     private void deleteSelected() {
@@ -184,18 +166,7 @@ public class CsCommanderApp extends Application {
     }
 
     private static void deleteTree(Path path) throws IOException {
-        if (!Files.exists(path)) return;
-        Files.walkFileTree(path, new SimpleFileVisitor<>() {
-            @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                Files.delete(file);
-                return FileVisitResult.CONTINUE;
-            }
-            @Override public FileVisitResult postVisitDirectory(Path dir, IOException exc) throws IOException {
-                if (exc != null) throw exc;
-                Files.delete(dir);
-                return FileVisitResult.CONTINUE;
-            }
-        });
+        com.cscommander.fs.FileOperations.delete(path);
     }
 
     private void refreshBoth() { leftPane.refresh(); rightPane.refresh(); }
