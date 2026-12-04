@@ -24,10 +24,10 @@ CsCommander is an independent desktop file-manager project inspired by the obser
 FTP/SFTP/SMB/WebDAV, RAR support, full-content search, editor, media player, cloud integrations, operation queues/progress and advanced customization are not yet implemented. ZIP creation and extraction are included in this pilot.
 
 ## Build and run
-Requirements: JDK 27 and Maven 3.9 or newer.
+Requirements: JDK 27 and Maven 3.9 or newer. On Windows run `run-windows.bat`; on Linux run `chmod +x run-linux.sh && ./run-linux.sh`.
 
 ```bash
-mvn clean test
+mvn clean verify
 mvn javafx:run
 ```
 
