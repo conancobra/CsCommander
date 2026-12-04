@@ -35,7 +35,7 @@ Every successful GitHub Actions build creates a self-contained application for i
    - `CsCommander-Linux-x64` for Linux 64-bit
 4. Extract the downloaded ZIP completely.
 5. Start the application:
-   - Windows: open `CsCommander/bin/CsCommander.exe`
+   - Windows: open `CsCommander/bin/CsCommander.bat`
    - Linux: run `./CsCommander/bin/CsCommander`
 
 The runtime package is operating-system-specific. Do not use the Windows package on Linux or vice versa. The ZIP contains the full runtime image; do not move the executable out of its folder.
