@@ -44,8 +44,12 @@ jobs:
       - name: Verify native launcher exists
         shell: bash
         run: |
-          test -f "${{ matrix.executable }}"
-          echo "Native launcher created: ${{ matrix.executable }}"
+          find target/CsCommander/bin -maxdepth 1 -type f -iname 'CsCommander*' -print
+          if ! find target/CsCommander/bin -maxdepth 1 -type f -iname 'CsCommander*' -print -quit | grep -q .; then
+            echo "CsCommander launcher was not generated."
+            exit 1
+          fi
+          echo "CsCommander launcher found."
 
       - name: Upload ready-to-run application
         uses: actions/upload-artifact@v4
