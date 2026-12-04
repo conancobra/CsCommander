@@ -4,6 +4,7 @@ import javafx.application.Application;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.collections.transformation.FilteredList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
@@ -12,6 +13,7 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.*;
 import javafx.stage.DirectoryChooser;
+import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 
 import java.io.IOException;
@@ -61,7 +63,9 @@ public class CsCommanderApp extends Application {
         Button move = button("F6  Move", e -> moveSelected());
         Button mkdir = button("F7  New folder", e -> createFolder());
         Button delete = button("F8  Delete", e -> deleteSelected());
-        Button refresh = button("Refresh", e -> activePane.refresh());
+        Button pack = button("Pack ZIP", e -> packSelected(stage));
+        Button extract = button("Extract ZIP", e -> extractSelected(stage));
+        Button refresh = button("Refresh", e -> refreshBoth());
         Button swap = button("Swap panes", e -> {
             SplitPane split = (SplitPane) ((BorderPane) stage.getScene().getRoot()).getCenter();
             split.getItems().setAll(rightPane, leftPane);
@@ -70,7 +74,7 @@ public class CsCommanderApp extends Application {
             rightPane = temp;
             activePane = leftPane;
         });
-        HBox bar = new HBox(8, copy, move, mkdir, delete, refresh, swap);
+        HBox bar = new HBox(8, copy, move, mkdir, delete, pack, extract, refresh, swap);
         bar.setPadding(new Insets(10));
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("toolbar");
@@ -107,6 +111,42 @@ public class CsCommanderApp extends Application {
 
     private void copySelected() { transfer(false); }
     private void moveSelected() { transfer(true); }
+
+    private void packSelected(Stage stage) {
+        List<Path> selected = activePane.selectedPaths();
+        if (selected.isEmpty()) { info("Select files or folders to pack."); return; }
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Create ZIP archive");
+        chooser.setInitialFileName("archive.zip");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("ZIP archive", "*.zip"));
+        Path current = activePane.currentDirectory;
+        chooser.setInitialDirectory(current.toFile());
+        var destination = chooser.showSaveDialog(stage);
+        if (destination == null) return;
+        try {
+            com.cscommander.archive.ArchiveService.createZip(selected, destination.toPath());
+            activePane.refresh();
+            setStatus("Created ZIP: " + destination.getName());
+        } catch (IOException ex) { error("ZIP creation failed", ex); }
+    }
+
+    private void extractSelected(Stage stage) {
+        List<Path> selected = activePane.selectedPaths();
+        if (selected.size() != 1 || !selected.get(0).getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip")) {
+            info("Select exactly one .zip file to extract.");
+            return;
+        }
+        DirectoryChooser chooser = new DirectoryChooser();
+        chooser.setTitle("Choose extraction destination");
+        chooser.setInitialDirectory(activePane.currentDirectory.toFile());
+        var destination = chooser.showDialog(stage);
+        if (destination == null) return;
+        try {
+            com.cscommander.archive.ArchiveService.extractZip(selected.get(0), destination.toPath());
+            activePane.refresh();
+            setStatus("Extracted " + selected.get(0).getFileName() + " to " + destination);
+        } catch (IOException ex) { error("ZIP extraction failed", ex); }
+    }
 
     private void transfer(boolean move) {
         FilePane source = activePane;
@@ -189,6 +229,8 @@ public class CsCommanderApp extends Application {
         private final TextField pathField = new TextField();
         private final TableView<FileEntry> table = new TableView<>();
         private final ObservableList<FileEntry> entries = FXCollections.observableArrayList();
+        private final FilteredList<FileEntry> filteredEntries = new FilteredList<>(entries, item -> true);
+        private final TextField filterField = new TextField();
         private boolean showHidden;
 
         FilePane(Path start) {
@@ -204,9 +246,17 @@ public class CsCommanderApp extends Application {
             browse.setTooltip(new Tooltip("Choose directory"));
             browse.setOnAction(e -> chooseDirectory());
             Button reload = new Button("↻");
+            reload.setTooltip(new Tooltip("Refresh directory"));
             reload.setOnAction(e -> refresh());
+            filterField.setPromptText("Filter this folder…");
+            filterField.setPrefWidth(150);
+            filterField.textProperty().addListener((obs, oldValue, newValue) -> {
+                String query = newValue == null ? "" : newValue.trim().toLowerCase(Locale.ROOT);
+                filteredEntries.setPredicate(item ->
+                        query.isEmpty() || item.path().getFileName().toString().toLowerCase(Locale.ROOT).contains(query));
+            });
 
-            HBox pathBar = new HBox(6, paneTitle, pathField, up, browse, reload);
+            HBox pathBar = new HBox(6, paneTitle, pathField, up, browse, reload, filterField);
             pathBar.setAlignment(Pos.CENTER_LEFT);
             pathBar.setPadding(new Insets(8));
             HBox.setHgrow(pathField, Priority.ALWAYS);
@@ -224,7 +274,7 @@ public class CsCommanderApp extends Application {
             modified.setPrefWidth(145);
 
             table.getColumns().addAll(name, size, modified);
-            table.setItems(entries);
+            table.setItems(filteredEntries);
             table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
             table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
             table.setRowFactory(tv -> {
