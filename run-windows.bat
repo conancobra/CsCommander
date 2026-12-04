@@ -1,17 +1,15 @@
 @echo off
 setlocal
-echo Starting CsCommander pilot...
-java -version
+title CsCommander
+where java >nul 2>nul
 if errorlevel 1 (
   echo Java 27 is required. Install JDK 27 and try again.
   pause
   exit /b 1
 )
-mvn -version
+java -jar "%~dp0target\cscommander-0.2.1-beta.jar"
 if errorlevel 1 (
-  echo Maven 3.9 or newer is required. Install Maven and try again.
+  echo.
+  echo CsCommander could not be started. Check that the JAR is in the target folder.
   pause
-  exit /b 1
 )
-call mvn --batch-mode javafx:run
-if errorlevel 1 pause
