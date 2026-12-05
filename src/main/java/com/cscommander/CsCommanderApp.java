@@ -26,6 +26,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.prefs.Preferences;
 import java.util.stream.Collectors;
 
 /** First working CsCommander milestone: independent dual-pane local file browsing. */
@@ -55,42 +56,80 @@ public class CsCommanderApp extends Application {
         stage.initStyle(StageStyle.DECORATED);
         stage.setResizable(true);
 
-        // Fit the initial window into the usable display area (excluding the taskbar).
-        // A fixed 1280x780 client area can exceed shorter laptop displays once
-        // the native Windows title bar and borders are added.
+        // Fit the default window into the usable display area (excluding the taskbar).
+        // The last normal window bounds are restored from user preferences below.
         javafx.geometry.Rectangle2D visualBounds = Screen.getPrimary().getVisualBounds();
         double initialWidth = Math.min(1280, visualBounds.getWidth() * 0.90);
         double initialHeight = Math.min(780, visualBounds.getHeight() * 0.85);
+        Preferences windowPrefs = Preferences.userNodeForPackage(CsCommanderApp.class)
+                .node("window");
+        double savedWidth = windowPrefs.getDouble("width", initialWidth);
+        double savedHeight = windowPrefs.getDouble("height", initialHeight);
+        double savedX = windowPrefs.getDouble("x",
+                visualBounds.getMinX() + (visualBounds.getWidth() - initialWidth) / 2);
+        double savedY = windowPrefs.getDouble("y",
+                visualBounds.getMinY() + (visualBounds.getHeight() - initialHeight) / 2);
 
-        Scene scene = new Scene(root, initialWidth, initialHeight);
+        // Clamp saved geometry to the current usable display. This also handles
+        // a monitor being disconnected or the Windows taskbar/display changing.
+        double restoredWidth = Math.max(640, Math.min(savedWidth, visualBounds.getWidth()));
+        double restoredHeight = Math.max(420, Math.min(savedHeight, visualBounds.getHeight()));
+        double restoredX = Math.max(visualBounds.getMinX(),
+                Math.min(savedX, visualBounds.getMaxX() - restoredWidth));
+        double restoredY = Math.max(visualBounds.getMinY(),
+                Math.min(savedY, visualBounds.getMaxY() - restoredHeight));
+        boolean restoreMaximized = windowPrefs.getBoolean("maximized", false);
+
+        Scene scene = new Scene(root, restoredWidth, restoredHeight);
         scene.getStylesheets().add(Objects.requireNonNull(
                 getClass().getResource("/cscommander.css")).toExternalForm());
         scene.addEventFilter(KeyEvent.KEY_PRESSED, this::handleShortcut);
         stage.setTitle("CsCommander");
-        stage.setMinWidth(Math.min(640, initialWidth));
-        stage.setMinHeight(Math.min(420, initialHeight));
-        stage.setWidth(initialWidth);
-        stage.setHeight(initialHeight);
-        stage.setX(visualBounds.getMinX() + (visualBounds.getWidth() - initialWidth) / 2);
-        stage.setY(visualBounds.getMinY() + (visualBounds.getHeight() - initialHeight) / 2);
+        stage.setMinWidth(Math.min(640, restoredWidth));
+        stage.setMinHeight(Math.min(420, restoredHeight));
+        stage.setWidth(restoredWidth);
+        stage.setHeight(restoredHeight);
+        stage.setX(restoredX);
+        stage.setY(restoredY);
         stage.setScene(scene);
-        // Start in a normal decorated window. Let Windows handle maximize
-        // through its native title-bar button; do not pre-set the maximized
-        // state during JavaFX startup.
+        // Start with the last usable normal bounds, then restore maximized state
+        // only after the native decorated window has been created.
         stage.show();
 
-        // JavaFX creates the native HWND during show(). On Windows, reapply
-        // the standard overlapped-window frame after creation and whenever
-        // the maximize state changes, so caption/buttons remain native.
-        stage.maximizedProperty().addListener((obs, wasMaximized, isMaximized) ->
-                javafx.application.Platform.runLater(() -> WindowsWindowFrame.restore(stage)));
+        // Persist normal bounds only while the window is not maximized, so the
+        // maximized monitor dimensions never overwrite the user's normal size.
+        Runnable saveNormalBounds = () -> {
+            if (!stage.isMaximized() && !stage.isFullScreen()) {
+                windowPrefs.putDouble("x", stage.getX());
+                windowPrefs.putDouble("y", stage.getY());
+                windowPrefs.putDouble("width", stage.getWidth());
+                windowPrefs.putDouble("height", stage.getHeight());
+            }
+        };
+        stage.xProperty().addListener((obs, oldValue, newValue) -> saveNormalBounds.run());
+        stage.yProperty().addListener((obs, oldValue, newValue) -> saveNormalBounds.run());
+        stage.widthProperty().addListener((obs, oldValue, newValue) -> saveNormalBounds.run());
+        stage.heightProperty().addListener((obs, oldValue, newValue) -> saveNormalBounds.run());
+        stage.maximizedProperty().addListener((obs, wasMaximized, isMaximized) -> {
+            windowPrefs.putBoolean("maximized", isMaximized);
+            javafx.application.Platform.runLater(() -> WindowsWindowFrame.restore(stage));
+            if (!isMaximized) javafx.application.Platform.runLater(saveNormalBounds);
+        });
+        stage.setOnCloseRequest(event -> {
+            windowPrefs.putBoolean("maximized", stage.isMaximized());
+            saveNormalBounds.run();
+            try { windowPrefs.flush(); } catch (java.util.prefs.BackingStoreException ignored) { }
+        });
+
+        // JavaFX creates the native HWND during show(). Reapply the standard
+        // Windows frame after creation and after its first native sizing pass.
         javafx.application.Platform.runLater(() -> WindowsWindowFrame.restore(stage));
-        // JavaFX may finish its first native sizing/layout pass after show().
-        // Recalculate the Windows non-client frame once that pass has settled;
-        // moving/resizing the window manually otherwise triggers this too late.
         PauseTransition initialFrameRefresh = new PauseTransition(Duration.millis(500));
         initialFrameRefresh.setOnFinished(event -> WindowsWindowFrame.restore(stage));
         initialFrameRefresh.play();
+        if (restoreMaximized) {
+            javafx.application.Platform.runLater(() -> stage.setMaximized(true));
+        }
 
         refreshBoth();
     }
