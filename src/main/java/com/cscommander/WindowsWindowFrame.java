@@ -32,7 +32,11 @@ final class WindowsWindowFrame {
 
         try {
             int processId = (int) ProcessHandle.current().pid();
+            System.err.println("CsCommander: frame repair called; title='" + stage.getTitle()
+                    + "', style=" + stage.getStyle() + ", maximized=" + stage.isMaximized()
+                    + ", fullscreen=" + stage.isFullScreen() + ", pid=" + processId);
             HWND[] match = new HWND[1];
+            int[] processWindows = {0};
 
             User32.INSTANCE.EnumWindows((window, data) -> {
                 IntByReference windowProcessId = new IntByReference();
@@ -40,10 +44,13 @@ final class WindowsWindowFrame {
                 if (windowProcessId.getValue() != processId || !User32.INSTANCE.IsWindowVisible(window)) {
                     return true;
                 }
-
+                processWindows[0]++;
                 char[] title = new char[512];
                 User32.INSTANCE.GetWindowText(window, title, title.length);
-                if (stage.getTitle().equals(new String(title).trim())) {
+                String nativeTitle = new String(title).replace("\\0", "").trim();
+                System.err.println("CsCommander: native window candidate hwnd=" + window
+                        + ", title='" + nativeTitle + "'");
+                if (stage.getTitle().equals(nativeTitle)) {
                     match[0] = window;
                     return false;
                 }
@@ -51,22 +58,32 @@ final class WindowsWindowFrame {
             }, Pointer.NULL);
 
             if (match[0] == null) {
-                System.err.println("CsCommander: native Windows window not found; frame repair skipped.");
+                System.err.println("CsCommander: no matching native window; visible process windows="
+                        + processWindows[0] + ". Frame repair skipped.");
                 return;
             }
 
             HWND hwnd = match[0];
             int style = User32.INSTANCE.GetWindowLong(hwnd, WinUser.GWL_STYLE);
             int repairedStyle = (style | WS_OVERLAPPEDWINDOW) & ~WS_POPUP;
-            User32.INSTANCE.SetWindowLong(hwnd, WinUser.GWL_STYLE, repairedStyle);
+            int previousStyle = User32.INSTANCE.SetWindowLong(hwnd, WinUser.GWL_STYLE, repairedStyle);
 
             int extendedStyle = User32.INSTANCE.GetWindowLong(hwnd, WinUser.GWL_EXSTYLE);
             int repairedExtendedStyle = (extendedStyle | WS_EX_APPWINDOW) & ~WS_EX_TOOLWINDOW;
-            User32.INSTANCE.SetWindowLong(hwnd, WinUser.GWL_EXSTYLE, repairedExtendedStyle);
+            int previousExtendedStyle = User32.INSTANCE.SetWindowLong(hwnd, WinUser.GWL_EXSTYLE, repairedExtendedStyle);
 
             int flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER
                     | SWP_NOACTIVATE | SWP_FRAMECHANGED;
-            User32.INSTANCE.SetWindowPos(hwnd, null, 0, 0, 0, 0, flags);
+            boolean positionUpdated = User32.INSTANCE.SetWindowPos(hwnd, null, 0, 0, 0, 0, flags);
+            int finalStyle = User32.INSTANCE.GetWindowLong(hwnd, WinUser.GWL_STYLE);
+            int finalExtendedStyle = User32.INSTANCE.GetWindowLong(hwnd, WinUser.GWL_EXSTYLE);
+            System.err.println("CsCommander: frame repair hwnd=" + hwnd + ", oldStyle=0x"
+                    + Integer.toHexString(style) + ", setPreviousStyle=0x"
+                    + Integer.toHexString(previousStyle) + ", finalStyle=0x"
+                    + Integer.toHexString(finalStyle) + ", oldExStyle=0x"
+                    + Integer.toHexString(extendedStyle) + ", setPreviousExStyle=0x"
+                    + Integer.toHexString(previousExtendedStyle) + ", finalExStyle=0x"
+                    + Integer.toHexString(finalExtendedStyle) + ", SetWindowPos=" + positionUpdated);
         } catch (Throwable ex) {
             // A native frame issue must never prevent the file manager from starting.
             System.err.println("CsCommander: could not restore native Windows frame: " + ex);
