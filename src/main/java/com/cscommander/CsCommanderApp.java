@@ -378,7 +378,12 @@ public class CsCommanderApp extends Application {
                     }
                 };
                 row.selectedProperty().addListener((obs, wasSelected, isSelected) -> {
-                    if (!row.isEmpty()) row.setStyle("-fx-text-background-color: #111111;");
+                    if (!row.isEmpty() && row.getItem() != null) {
+                        boolean marked = markedPaths.contains(row.getItem().path());
+                        row.setStyle(marked && !isSelected
+                                ? "-fx-text-background-color: #c00000;"
+                                : "-fx-text-background-color: #111111;");
+                    }
                 });
                 row.setOnMouseClicked(e -> {
                     activate();
