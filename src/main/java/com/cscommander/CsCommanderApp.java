@@ -65,6 +65,14 @@ public class CsCommanderApp extends Application {
         // state during JavaFX startup.
         stage.show();
         stage.centerOnScreen();
+
+        // JavaFX creates the native HWND during show(). On Windows, reapply
+        // the standard overlapped-window frame after creation and whenever
+        // the maximize state changes, so caption/buttons remain native.
+        stage.maximizedProperty().addListener((obs, wasMaximized, isMaximized) ->
+                javafx.application.Platform.runLater(() -> WindowsWindowFrame.restore(stage)));
+        javafx.application.Platform.runLater(() -> WindowsWindowFrame.restore(stage));
+
         refreshBoth();
     }
 
