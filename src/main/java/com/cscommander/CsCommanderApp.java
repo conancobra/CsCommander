@@ -15,6 +15,7 @@ import javafx.scene.layout.*;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import javafx.stage.StageStyle;
 
 import java.io.IOException;
 import java.nio.file.*;
@@ -45,6 +46,9 @@ public class CsCommanderApp extends Application {
         root.setCenter(panes);
         VBox bottomArea = new VBox(buildTopBar(stage), buildStatusBar());
         root.setBottom(bottomArea);
+
+        stage.initStyle(StageStyle.DECORATED);
+        stage.setResizable(true);
 
         Scene scene = new Scene(root, 1280, 780);
         scene.getStylesheets().add(Objects.requireNonNull(
