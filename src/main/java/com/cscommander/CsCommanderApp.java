@@ -40,21 +40,22 @@ public class CsCommanderApp extends Application {
 
         BorderPane root = new BorderPane();
         root.getStyleClass().add("app-root");
-        root.setTop(buildTopBar(stage));
         SplitPane panes = new SplitPane(leftPane, rightPane);
         panes.setDividerPositions(0.5);
         root.setCenter(panes);
-        root.setBottom(buildStatusBar());
+        VBox bottomArea = new VBox(buildTopBar(stage), buildStatusBar());
+        root.setBottom(bottomArea);
 
         Scene scene = new Scene(root, 1280, 780);
         scene.getStylesheets().add(Objects.requireNonNull(
                 getClass().getResource("/cscommander.css")).toExternalForm());
         scene.addEventFilter(KeyEvent.KEY_PRESSED, this::handleShortcut);
         stage.setTitle("CsCommander");
-        stage.setMinWidth(850);
-        stage.setMinHeight(560);
+        stage.setMinWidth(640);
+        stage.setMinHeight(420);
         stage.setScene(scene);
         stage.show();
+        stage.setMaximized(true);
         refreshBoth();
     }
 
