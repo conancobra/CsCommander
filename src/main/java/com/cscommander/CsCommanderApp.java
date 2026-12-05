@@ -60,10 +60,11 @@ public class CsCommanderApp extends Application {
         stage.setMinWidth(640);
         stage.setMinHeight(420);
         stage.setScene(scene);
-        // Show the native decorated window first, then ask Windows to maximize
-        // it. This preserves the normal non-client frame when toggling states.
+        // Start in a normal decorated window. Let Windows handle maximize
+        // through its native title-bar button; do not pre-set the maximized
+        // state during JavaFX startup.
         stage.show();
-        stage.setMaximized(true);
+        stage.centerOnScreen();
         refreshBoth();
     }
 
