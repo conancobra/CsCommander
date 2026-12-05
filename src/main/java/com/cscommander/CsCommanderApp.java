@@ -1,6 +1,8 @@
 package com.cscommander;
 
 import javafx.application.Application;
+import javafx.animation.PauseTransition;
+import javafx.util.Duration;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -72,6 +74,12 @@ public class CsCommanderApp extends Application {
         stage.maximizedProperty().addListener((obs, wasMaximized, isMaximized) ->
                 javafx.application.Platform.runLater(() -> WindowsWindowFrame.restore(stage)));
         javafx.application.Platform.runLater(() -> WindowsWindowFrame.restore(stage));
+        // JavaFX may finish its first native sizing/layout pass after show().
+        // Recalculate the Windows non-client frame once that pass has settled;
+        // moving/resizing the window manually otherwise triggers this too late.
+        PauseTransition initialFrameRefresh = new PauseTransition(Duration.millis(500));
+        initialFrameRefresh.setOnFinished(event -> WindowsWindowFrame.restore(stage));
+        initialFrameRefresh.play();
 
         refreshBoth();
     }
