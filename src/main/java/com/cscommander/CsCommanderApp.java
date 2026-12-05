@@ -13,6 +13,7 @@ import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
 import javafx.scene.layout.*;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
@@ -308,6 +309,7 @@ public class CsCommanderApp extends Application {
         private final FilteredList<FileEntry> filteredEntries = new FilteredList<>(entries, item -> true);
         private final TextField filterField = new TextField();
         private boolean showHidden;
+        private final Set<Path> markedPaths = new LinkedHashSet<>();
 
         FilePane(Path start) {
             currentDirectory = start;
@@ -353,11 +355,35 @@ public class CsCommanderApp extends Application {
             table.setItems(filteredEntries);
             table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
             table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+            table.getSelectionModel().setSelectionMode(SelectionMode.SINGLE);
+            table.setOnKeyPressed(e -> {
+                if (e.getCode() == KeyCode.SPACE) {
+                    toggleMarkedFocused();
+                    e.consume();
+                }
+            });
             table.setRowFactory(tv -> {
-                TableRow<FileEntry> row = new TableRow<>();
+                TableRow<FileEntry> row = new TableRow<>() {
+                    @Override protected void updateItem(FileEntry item, boolean empty) {
+                        super.updateItem(item, empty);
+                        if (empty || item == null) {
+                            setStyle("");
+                        } else if (markedPaths.contains(item.path()) && !isSelected()) {
+                            setStyle("-fx-text-background-color: #c00000;");
+                        } else {
+                            // The focused/current item remains readable in black,
+                            // matching Total Commander's active cursor row.
+                            setStyle("-fx-text-background-color: #111111;");
+                        }
+                    }
+                };
+                row.selectedProperty().addListener((obs, wasSelected, isSelected) -> {
+                    if (!row.isEmpty()) row.setStyle("-fx-text-background-color: #111111;");
+                });
                 row.setOnMouseClicked(e -> {
                     activate();
-                    if (e.getClickCount() == 2 && !row.isEmpty()) open(row.getItem().path());
+                    if (e.getButton() == MouseButton.PRIMARY && e.getClickCount() == 2 && !row.isEmpty())
+                        open(row.getItem().path());
                 });
                 ContextMenu menu = new ContextMenu();
                 MenuItem open = new MenuItem("Open");
@@ -404,6 +430,7 @@ public class CsCommanderApp extends Application {
             Path normalized = path.toAbsolutePath().normalize();
             if (!Files.isDirectory(normalized)) { info("Directory does not exist: " + normalized); return; }
             currentDirectory = normalized;
+            markedPaths.clear();
             refresh();
             activate();
         }
@@ -434,9 +461,24 @@ public class CsCommanderApp extends Application {
             if (selected != null) navigate(selected.toPath());
         }
 
+        private void toggleMarkedFocused() {
+            FileEntry focused = table.getFocusModel().getFocusedItem();
+            if (focused == null) focused = table.getSelectionModel().getSelectedItem();
+            if (focused == null) return;
+            Path path = focused.path();
+            if (!markedPaths.add(path)) markedPaths.remove(path);
+            table.refresh();
+            setStatus(markedPaths.size() + " marked item(s) — " + path.getFileName());
+        }
+
         List<Path> selectedPaths() {
-            return table.getSelectionModel().getSelectedItems().stream()
-                    .map(FileEntry::path).collect(Collectors.toList());
+            if (!markedPaths.isEmpty()) {
+                return entries.stream().map(FileEntry::path)
+                        .filter(markedPaths::contains).collect(Collectors.toList());
+            }
+            FileEntry focused = table.getFocusModel().getFocusedItem();
+            if (focused == null) focused = table.getSelectionModel().getSelectedItem();
+            return focused == null ? List.of() : List.of(focused.path());
         }
 
         void renameSelected() {
