@@ -356,7 +356,7 @@ public class CsCommanderApp extends Application {
             table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
             table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
             table.getSelectionModel().setSelectionMode(SelectionMode.SINGLE);
-            table.setOnKeyPressed(e -> {
+            table.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
                 if (e.getCode() == KeyCode.SPACE) {
                     toggleMarkedFocused();
                     e.consume();
