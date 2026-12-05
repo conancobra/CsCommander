@@ -17,6 +17,7 @@ import javafx.scene.layout.*;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import javafx.stage.Screen;
 import javafx.stage.StageStyle;
 
 import java.io.IOException;
@@ -54,19 +55,29 @@ public class CsCommanderApp extends Application {
         stage.initStyle(StageStyle.DECORATED);
         stage.setResizable(true);
 
-        Scene scene = new Scene(root, 1280, 780);
+        // Fit the initial window into the usable display area (excluding the taskbar).
+        // A fixed 1280x780 client area can exceed shorter laptop displays once
+        // the native Windows title bar and borders are added.
+        javafx.geometry.Rectangle2D visualBounds = Screen.getPrimary().getVisualBounds();
+        double initialWidth = Math.min(1280, visualBounds.getWidth() * 0.90);
+        double initialHeight = Math.min(780, visualBounds.getHeight() * 0.85);
+
+        Scene scene = new Scene(root, initialWidth, initialHeight);
         scene.getStylesheets().add(Objects.requireNonNull(
                 getClass().getResource("/cscommander.css")).toExternalForm());
         scene.addEventFilter(KeyEvent.KEY_PRESSED, this::handleShortcut);
         stage.setTitle("CsCommander");
-        stage.setMinWidth(640);
-        stage.setMinHeight(420);
+        stage.setMinWidth(Math.min(640, initialWidth));
+        stage.setMinHeight(Math.min(420, initialHeight));
+        stage.setWidth(initialWidth);
+        stage.setHeight(initialHeight);
+        stage.setX(visualBounds.getMinX() + (visualBounds.getWidth() - initialWidth) / 2);
+        stage.setY(visualBounds.getMinY() + (visualBounds.getHeight() - initialHeight) / 2);
         stage.setScene(scene);
         // Start in a normal decorated window. Let Windows handle maximize
         // through its native title-bar button; do not pre-set the maximized
         // state during JavaFX startup.
         stage.show();
-        stage.centerOnScreen();
 
         // JavaFX creates the native HWND during show(). On Windows, reapply
         // the standard overlapped-window frame after creation and whenever
