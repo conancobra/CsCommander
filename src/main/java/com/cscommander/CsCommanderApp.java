@@ -15,6 +15,7 @@ import javafx.scene.layout.*;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import javafx.stage.StageStyle;
 
 import java.io.IOException;
 import java.nio.file.*;
@@ -46,8 +47,9 @@ public class CsCommanderApp extends Application {
         VBox bottomArea = new VBox(buildTopBar(stage), buildStatusBar());
         root.setBottom(bottomArea);
 
-        // Keep the native Windows title bar and resize borders. DECORATED is
-        // JavaFX's default; do not override the native window style.
+        // Explicitly request the native Windows frame (title bar, system
+        // buttons and resize borders). This must be set before the Stage is shown.
+        stage.initStyle(StageStyle.DECORATED);
         stage.setResizable(true);
 
         Scene scene = new Scene(root, 1280, 780);
@@ -58,10 +60,10 @@ public class CsCommanderApp extends Application {
         stage.setMinWidth(640);
         stage.setMinHeight(420);
         stage.setScene(scene);
-        // Set maximized before showing so Windows creates the window in its
-        // normal decorated maximized state (title bar and system buttons kept).
-        stage.setMaximized(true);
+        // Show the native decorated window first, then ask Windows to maximize
+        // it. This preserves the normal non-client frame when toggling states.
         stage.show();
+        stage.setMaximized(true);
         refreshBoth();
     }
 
