@@ -9,6 +9,7 @@ import com.cscommander.net.RemoteConnectionService.RemoteEntry;
 import javafx.animation.PauseTransition;
 import javafx.util.Duration;
 import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.beans.binding.Bindings;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
@@ -858,7 +859,11 @@ public class CsCommanderApp extends Application {
             name.setComparator(String.CASE_INSENSITIVE_ORDER);
             size.setComparator((a, b) -> Long.compare(CsCommanderApp.parseHumanSize(a), CsCommanderApp.parseHumanSize(b)));
             modified.setComparator(String.CASE_INSENSITIVE_ORDER);
-            sortedEntries.comparatorProperty().bind(table.comparatorProperty());
+            sortedEntries.comparatorProperty().bind(Bindings.createObjectBinding(() -> {
+                Comparator<FileEntry> current = table.getComparator();
+                Comparator<FileEntry> parentFirst = Comparator.comparing(FileEntry::isParent).reversed();
+                return current == null ? parentFirst : parentFirst.thenComparing(current);
+            }, table.comparatorProperty()));
             table.setItems(sortedEntries);
             table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
             table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
@@ -1086,6 +1091,7 @@ public class CsCommanderApp extends Application {
                 };
                 task.setOnSucceeded(e -> {
                     entries.clear();
+                    entries.add(new FileEntry(null, null, "..", true, 0, ""));
                     for (RemoteEntry item : task.getValue()) {
                         entries.add(new FileEntry(null, item.path(), item.name(), item.directory(),
                                 item.size(), item.modifiedMillis() <= 0 ? "—" :
@@ -1103,6 +1109,7 @@ public class CsCommanderApp extends Application {
                 return;
             }
             entries.clear();
+            entries.add(new FileEntry(null, null, "..", true, 0, ""));
             try (var stream = Files.list(currentDirectory)) {
                 List<Path> paths = stream
                         .filter(p -> showHidden || !p.getFileName().toString().startsWith("."))
@@ -1141,6 +1148,7 @@ public class CsCommanderApp extends Application {
         void openSelected() {
             FileEntry selected = table.getSelectionModel().getSelectedItem();
             if (selected == null) return;
+            if (selected.isParent()) { goParent(); return; }
             if (remoteMode) {
                 if (selected.directory()) { remoteDirectory = selected.remotePath(); refresh(); }
                 else info("Remote file selected: use F5 to copy it to the other pane.");
@@ -1182,9 +1190,10 @@ public class CsCommanderApp extends Application {
 
         List<FileEntry> selectedEntries() {
             if (!remoteMode && !markedPaths.isEmpty()) {
-                return entries.stream().filter(item -> !item.remote() && markedPaths.contains(item.path())).toList();
+                return entries.stream().filter(item -> !item.isParent() && !item.remote() && markedPaths.contains(item.path())).toList();
             }
             List<FileEntry> selected = new ArrayList<>(table.getSelectionModel().getSelectedItems());
+            selected.removeIf(FileEntry::isParent);
             if (!selected.isEmpty()) return List.copyOf(selected);
             FileEntry focused = table.getFocusModel().getFocusedItem();
             return focused == null ? List.of() : List.of(focused);
@@ -1244,6 +1253,7 @@ public class CsCommanderApp extends Application {
     private record FileEntry(Path path, String remotePath, String name,
                              boolean directory, long size, String modified) {
         boolean remote() { return remotePath != null; }
+        boolean isParent() { return path == null && remotePath == null && "..".equals(name); }
         String displayName() { return (directory ? "▸  " : "    ") + name; }
     }
 
