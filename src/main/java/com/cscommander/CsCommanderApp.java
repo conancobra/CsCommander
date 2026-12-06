@@ -574,6 +574,10 @@ public class CsCommanderApp extends Application {
     }
 
     private void compareAndSync() {
+        if (!leftPane.remoteMode && !rightPane.remoteMode) {
+            compareAndSyncLocalFolders();
+            return;
+        }
         FilePane source = activePane;
         FilePane target = source == leftPane ? rightPane : leftPane;
         FilePane local = source.remoteMode ? target : source;
@@ -803,6 +807,214 @@ public class CsCommanderApp extends Application {
         void setSelected(boolean value) { selected.set(value); }
         boolean isAvailable() { return available.get(); }
         void setAvailable(boolean value) { available.set(value); }
+    }
+
+    /**
+     * Total-Commander-style local directory comparison. The left and right
+     * panes are treated as independent roots; only relative paths are compared.
+     */
+    private void compareAndSyncLocalFolders() {
+        Path leftRoot = leftPane.currentDirectory;
+        Path rightRoot = rightPane.currentDirectory;
+        Task<List<SyncRow>> task = new Task<>() {
+            @Override protected List<SyncRow> call() throws Exception {
+                Map<String, SyncFile> leftFiles = collectLocalFiles(leftRoot);
+                Map<String, SyncFile> rightFiles = collectLocalFiles(rightRoot);
+                Set<String> all = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                all.addAll(leftFiles.keySet());
+                all.addAll(rightFiles.keySet());
+                List<SyncRow> result = new ArrayList<>();
+                for (String relative : all) {
+                    SyncFile l = leftFiles.get(relative);
+                    SyncFile r = rightFiles.get(relative);
+                    String state;
+                    if (l == null) state = "Nur rechts";
+                    else if (r == null) state = "Nur links";
+                    else if (l.size != r.size) state = "Unterschiedlich (Größe)";
+                    else if (Math.abs(l.modified - r.modified) > 2000L) state = "Unterschiedlich (Datum)";
+                    else state = "Identisch";
+                    result.add(new SyncRow(relative, state,
+                            l == null ? "" : humanSize(l.size),
+                            r == null ? "" : humanSize(r.size), l, r));
+                }
+                return result;
+            }
+        };
+        task.setOnSucceeded(e -> showLocalSyncDialog(leftRoot, rightRoot, task.getValue()));
+        task.setOnFailed(e -> error("Verzeichnisvergleich fehlgeschlagen", new IOException(
+                String.valueOf(task.getException() == null ? "Unbekannter Fehler" :
+                        task.getException().getMessage()))));
+        Thread worker = new Thread(task, "local-folder-compare");
+        worker.setDaemon(true);
+        worker.start();
+        setStatus("Vergleiche linkes und rechtes Verzeichnis einschließlich Unterordnern …");
+    }
+
+    private Map<String, SyncFile> collectLocalFiles(Path root) throws IOException {
+        Map<String, SyncFile> result = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        try (var walk = Files.walk(root)) {
+            for (Path file : walk.filter(Files::isRegularFile).toList()) {
+                String relative = root.relativize(file).toString().replace('\\', '/');
+                result.put(relative, new SyncFile(file, null, Files.size(file),
+                        Files.getLastModifiedTime(file).toMillis()));
+            }
+        }
+        return result;
+    }
+
+    private void showLocalSyncDialog(Path leftRoot, Path rightRoot, List<SyncRow> rows) {
+        Dialog<Void> dialog = new Dialog<>();
+        dialog.setTitle("Verzeichnisse vergleichen / synchronisieren");
+        dialog.setHeaderText("Links: " + leftRoot + "\nRechts: " + rightRoot);
+        ComboBox<String> direction = new ComboBox<>(FXCollections.observableArrayList(
+                "Links → Rechts", "Rechts → Links"));
+        direction.setValue("Links → Rechts");
+        CheckBox compareContent = new CheckBox("Dateiinhalte byteweise vergleichen");
+        Label summary = new Label();
+        TableView<SyncRow> table = new TableView<>();
+        TableColumn<SyncRow, Boolean> include = new TableColumn<>("Synchronisieren");
+        include.setCellValueFactory(cell -> cell.getValue().selectedProperty());
+        include.setCellFactory(javafx.scene.control.cell.CheckBoxTableCell.forTableColumn(include));
+        TableColumn<SyncRow, String> path = new TableColumn<>("Relativer Pfad");
+        path.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().path));
+        TableColumn<SyncRow, String> state = new TableColumn<>("Vergleich");
+        state.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().state));
+        TableColumn<SyncRow, String> leftSize = new TableColumn<>("Links");
+        leftSize.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().localSize));
+        TableColumn<SyncRow, String> rightSize = new TableColumn<>("Rechts");
+        rightSize.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().remoteSize));
+        table.getColumns().addAll(include, path, state, leftSize, rightSize);
+        table.setEditable(true);
+        table.setItems(FXCollections.observableArrayList(rows));
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        table.setPrefSize(850, 460);
+
+        Runnable update = () -> {
+            boolean leftToRight = "Links → Rechts".equals(direction.getValue());
+            int different = 0, selected = 0;
+            for (SyncRow row : rows) {
+                boolean differs = !"Identisch".equals(row.state);
+                if (differs) different++;
+                boolean available = leftToRight
+                        ? row.local != null && (row.remote == null || differs)
+                        : row.remote != null && (row.local == null || differs);
+                row.setAvailable(available);
+                row.setSelected(available);
+                if (available) selected++;
+            }
+            summary.setText(rows.size() + " Dateien | " + different + " Abweichungen | "
+                    + selected + " ausgewählt");
+            table.refresh();
+        };
+        direction.setOnAction(e -> update.run());
+        update.run();
+
+        compareContent.setOnAction(e -> {
+            Task<Void> contentTask = new Task<>() {
+                @Override protected Void call() throws Exception {
+                    for (SyncRow row : rows) {
+                        if (row.local != null && row.remote != null
+                                && row.local.size == row.remote.size) {
+                            boolean same = Files.mismatch(row.local.path, row.remote.path) == -1L;
+                            row.state = same ? "Identisch" : "Unterschiedlich (Inhalt)";
+                        }
+                    }
+                    return null;
+                }
+            };
+            contentTask.setOnSucceeded(done -> { update.run(); setStatus("Inhaltsvergleich abgeschlossen."); });
+            contentTask.setOnFailed(done -> error("Inhaltsvergleich fehlgeschlagen",
+                    new IOException(String.valueOf(contentTask.getException().getMessage()))));
+            Thread worker = new Thread(contentTask, "directory-content-compare");
+            worker.setDaemon(true);
+            worker.start();
+            setStatus("Vergleiche Dateiinhalte byteweise …");
+        });
+
+        Button all = new Button("Alle auswählen");
+        Button none = new Button("Keine auswählen");
+        all.setOnAction(e -> rows.stream().filter(SyncRow::isAvailable).forEach(row -> row.setSelected(true)));
+        none.setOnAction(e -> rows.forEach(row -> row.setSelected(false)));
+        ButtonType syncType = new ButtonType("Synchronisieren", ButtonBar.ButtonData.OTHER);
+        dialog.getDialogPane().getButtonTypes().addAll(syncType, ButtonType.CLOSE);
+        Button sync = (Button) dialog.getDialogPane().lookupButton(syncType);
+        sync.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
+            boolean leftToRight = "Links → Rechts".equals(direction.getValue());
+            List<SyncRow> selected = rows.stream()
+                    .filter(row -> row.isAvailable() && row.isSelected()).toList();
+            if (selected.isEmpty()) {
+                info("Keine übertragbaren Dateien ausgewählt.");
+                event.consume();
+                return;
+            }
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                    selected.size() + " Datei(en) werden " +
+                    (leftToRight ? "von links nach rechts" : "von rechts nach links") +
+                    " kopiert. Vorhandene Zieldateien werden überschrieben. Dateien, die nur im Ziel " +
+                    "vorhanden sind, werden nicht gelöscht.", ButtonType.YES, ButtonType.NO);
+            confirm.setHeaderText("Synchronisierung bestätigen");
+            if (confirm.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) {
+                event.consume();
+                return;
+            }
+            sync.setDisable(true);
+            Dialog<Void> progress = new Dialog<>();
+            progress.setTitle("Ordner-Synchronisierung");
+            Label message = new Label("Vorbereitung …");
+            ProgressBar bar = new ProgressBar(0);
+            bar.setPrefWidth(360);
+            progress.getDialogPane().setContent(new VBox(10, message, bar));
+            progress.getDialogPane().setPadding(new Insets(14));
+            progress.getDialogPane().getButtonTypes().clear();
+            Task<Void> copyTask = new Task<>() {
+                @Override protected Void call() throws Exception {
+                    int done = 0;
+                    for (SyncRow row : selected) {
+                        updateMessage("Kopiere: " + row.path);
+                        Path source = (leftToRight ? row.local : row.remote).path;
+                        Path targetRoot = leftToRight ? rightRoot : leftRoot;
+                        Path target = targetRoot.resolve(row.path).normalize();
+                        if (!target.startsWith(targetRoot))
+                            throw new IOException("Ungültiger relativer Pfad: " + row.path);
+                        Files.createDirectories(target.getParent());
+                        Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING,
+                                StandardCopyOption.COPY_ATTRIBUTES);
+                        updateProgress(++done, selected.size());
+                    }
+                    return null;
+                }
+            };
+            message.textProperty().bind(copyTask.messageProperty());
+            bar.progressProperty().bind(copyTask.progressProperty());
+            copyTask.setOnSucceeded(done -> {
+                progress.close();
+                sync.setDisable(false);
+                leftPane.refresh();
+                rightPane.refresh();
+                setStatus(selected.size() + " Datei(en) synchronisiert.");
+                info(selected.size() + " Datei(en) erfolgreich synchronisiert.");
+                dialog.close();
+            });
+            copyTask.setOnFailed(done -> {
+                progress.close();
+                sync.setDisable(false);
+                error("Synchronisierung fehlgeschlagen", new IOException(String.valueOf(
+                        copyTask.getException() == null ? "Unbekannter Fehler" :
+                                copyTask.getException().getMessage())));
+            });
+            progress.show();
+            Thread worker = new Thread(copyTask, "local-directory-sync");
+            worker.setDaemon(true);
+            worker.start();
+            event.consume();
+        });
+        VBox content = new VBox(10,
+                new HBox(8, new Label("Richtung:"), direction, compareContent, summary),
+                new HBox(8, all, none), table);
+        content.setPadding(new Insets(8));
+        dialog.getDialogPane().setContent(content);
+        dialog.getDialogPane().setPrefWidth(900);
+        dialog.showAndWait();
     }
 
     private void copyPath(Path source, Path target) throws IOException {
