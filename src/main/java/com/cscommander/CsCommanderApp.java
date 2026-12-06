@@ -977,9 +977,14 @@ public class CsCommanderApp extends Application {
                     if (!currentDirectory.startsWith(selectedDrive.root())) navigate(selectedDrive.root());
                 } else if (selectedDrive.shellItem() != null) {
                     // Virtual Windows Shell locations (Network, MTP phones, etc.)
-                    // are not java.nio Paths. Open them through the Windows shell.
+                    // must be opened by Explorer, not Desktop.open(), which treats
+                    // the ShellFolder as an ordinary filesystem file.
                     try {
-                        java.awt.Desktop.getDesktop().open(selectedDrive.shellItem());
+                        if (!System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
+                            throw new UnsupportedOperationException("Windows-Shell-Orte sind nur unter Windows verfügbar.");
+                        }
+                        String shellPath = selectedDrive.shellItem().getAbsolutePath();
+                        new ProcessBuilder("explorer.exe", shellPath).start();
                     } catch (Exception ex) {
                         error("Windows-Shell-Ort kann nicht geöffnet werden", ex);
                     }
