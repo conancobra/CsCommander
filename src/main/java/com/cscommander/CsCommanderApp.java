@@ -12,6 +12,7 @@ import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
+import javafx.collections.transformation.SortedList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
@@ -739,6 +740,7 @@ public class CsCommanderApp extends Application {
         private final HBox functionPanel = new HBox(8);
         private final ObservableList<FileEntry> entries = FXCollections.observableArrayList();
         private final FilteredList<FileEntry> filteredEntries = new FilteredList<>(entries, item -> true);
+        private final SortedList<FileEntry> sortedEntries = new SortedList<>(filteredEntries);
         private final TextField filterField = new TextField();
         private boolean showHidden;
         private final Set<Path> markedPaths = new LinkedHashSet<>();
@@ -824,7 +826,11 @@ public class CsCommanderApp extends Application {
             modified.setPrefWidth(145);
 
             table.getColumns().addAll(name, size, modified);
-            table.setItems(filteredEntries);
+            name.setComparator(String.CASE_INSENSITIVE_ORDER);
+            size.setComparator((a, b) -> Long.compare(parseHumanSize(a), parseHumanSize(b)));
+            modified.setComparator(String.CASE_INSENSITIVE_ORDER);
+            sortedEntries.comparatorProperty().bind(table.comparatorProperty());
+            table.setItems(sortedEntries);
             table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
             table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
             table.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
