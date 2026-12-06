@@ -29,6 +29,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.prefs.BackingStoreException;
+import java.util.prefs.Preferences;
 
 /** Separate remote browser window for FTP, explicit FTPS and SFTP. */
 public final class RemoteBrowserWindow {
@@ -39,6 +41,10 @@ public final class RemoteBrowserWindow {
     private final Label status = new Label("Not connected");
     private final Button connectButton = new Button("Connect…");
     private final Button disconnectButton = new Button("Disconnect");
+    private final ComboBox<String> profileBox = new ComboBox<>();
+    private final Preferences profileStore = Preferences.userNodeForPackage(RemoteBrowserWindow.class)
+            .node("remote-profiles");
+    private ConnectionSettings activeSettings;
     private final DateTimeFormatter dateFormat =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
 
@@ -83,6 +89,16 @@ public final class RemoteBrowserWindow {
 
         connectButton.setOnAction(e -> showConnectDialog());
         disconnectButton.setOnAction(e -> disconnect());
+        profileBox.setPromptText("Select profile");
+        profileBox.setPrefWidth(150);
+        refreshProfiles();
+        profileBox.setOnAction(e -> {
+            if (profileBox.getValue() != null) status.setText("Profile selected: " + profileBox.getValue());
+        });
+        Button saveProfile = new Button("Save profile…");
+        saveProfile.setOnAction(e -> saveCurrentProfile());
+        Button deleteProfile = new Button("Delete profile");
+        deleteProfile.setOnAction(e -> deleteSelectedProfile());
         Button parent = new Button("↑ Parent");
         parent.setOnAction(e -> {
             String current = path.getText();
@@ -106,7 +122,8 @@ public final class RemoteBrowserWindow {
         Button refresh = new Button("Refresh");
         refresh.setOnAction(e -> loadDirectory());
 
-        HBox toolbar = new HBox(8, connectButton, disconnectButton, new Separator(),
+        HBox toolbar = new HBox(8, connectButton, disconnectButton, new Label("Profile:"),
+                profileBox, saveProfile, deleteProfile, new Separator(),
                 parent, refresh, upload, download, mkdir, rename, delete);
         toolbar.setPadding(new Insets(10));
         VBox root = new VBox(8, toolbar, pathBar, table, status);
@@ -132,6 +149,10 @@ public final class RemoteBrowserWindow {
         TextField username = new TextField();
         PasswordField password = new PasswordField();
         TextField initial = new TextField("/");
+        TextField profileName = new TextField(profileBox.getValue() == null ? "" : profileBox.getValue());
+        CheckBox rememberProfile = new CheckBox("Save connection as profile");
+        rememberProfile.setSelected(profileBox.getValue() != null);
+        loadSelectedProfile(protocol, host, port, username, password, initial);
         protocol.valueProperty().addListener((obs, oldValue, value) ->
                 port.setText(value == Protocol.SFTP ? "22" : "21"));
 
@@ -144,7 +165,9 @@ public final class RemoteBrowserWindow {
         grid.addRow(row++, new Label("Username:"), username);
         grid.addRow(row++, new Label("Password:"), password);
         grid.addRow(row++, new Label("Initial directory:"), initial);
-        Label hint = new Label("SFTP verifies the server key using ~/.ssh/known_hosts. Credentials are not saved.");
+        grid.add(rememberProfile, 0, row++, 2, 1);
+        grid.addRow(row++, new Label("Profile name:"), profileName);
+        Label hint = new Label("Profiles are stored locally for this Windows user. SFTP verifies the server key using ~/.ssh/known_hosts.");
         hint.setWrapText(true);
         grid.add(hint, 0, row, 2, 1);
         dialog.getDialogPane().setContent(grid);
@@ -161,10 +184,107 @@ public final class RemoteBrowserWindow {
             }
         });
         Optional<ConnectionSettings> result = dialog.showAndWait();
-        result.ifPresent(this::connect);
+        result.ifPresent(settings -> {
+            if (rememberProfile.isSelected()) {
+                String name = profileName.getText().trim();
+                if (name.isBlank()) {
+                    showError("Profile name required", new IllegalArgumentException("Enter a name for this profile."));
+                    return;
+                }
+                storeProfile(name, settings);
+            }
+            connect(settings);
+        });
+    }
+
+    private void loadSelectedProfile(ComboBox<Protocol> protocol, TextField host, TextField port,
+                                     TextField username, PasswordField password, TextField initial) {
+        String name = profileBox.getValue();
+        if (name == null) return;
+        String prefix = profileKey(name);
+        try {
+            protocol.setValue(Protocol.valueOf(profileStore.get(prefix + ".protocol", "FTP")));
+            host.setText(profileStore.get(prefix + ".host", ""));
+            port.setText(profileStore.get(prefix + ".port", protocol.getValue() == Protocol.SFTP ? "22" : "21"));
+            username.setText(profileStore.get(prefix + ".username", ""));
+            password.setText(profileStore.get(prefix + ".password", ""));
+            initial.setText(profileStore.get(prefix + ".directory", "/"));
+        } catch (RuntimeException ex) {
+            showError("Could not load profile", ex);
+        }
+    }
+
+    private void saveCurrentProfile() {
+        if (activeSettings == null) {
+            showError("No connection", new IllegalStateException("Connect first, then save the connection as a profile."));
+            return;
+        }
+        TextInputDialog dialog = new TextInputDialog(profileBox.getValue() == null ? "" : profileBox.getValue());
+        dialog.setTitle("Save connection profile");
+        dialog.setHeaderText("Save current connection");
+        dialog.setContentText("Profile name:");
+        dialog.showAndWait().ifPresent(name -> {
+            if (!name.isBlank()) storeProfile(name.trim(), activeSettings);
+        });
+    }
+
+    private void storeProfile(String name, ConnectionSettings settings) {
+        try {
+            String prefix = profileKey(name);
+            profileStore.put(prefix + ".protocol", settings.protocol().name());
+            profileStore.put(prefix + ".host", settings.host());
+            profileStore.put(prefix + ".port", Integer.toString(settings.port()));
+            profileStore.put(prefix + ".username", settings.username());
+            profileStore.put(prefix + ".password", settings.password());
+            profileStore.put(prefix + ".directory", settings.initialDirectory());
+            profileStore.flush();
+            refreshProfiles();
+            profileBox.setValue(name);
+            status.setText("Profile saved: " + name);
+        } catch (BackingStoreException ex) {
+            showError("Could not save profile", ex);
+        }
+    }
+
+    private void refreshProfiles() {
+        String selected = profileBox.getValue();
+        profileBox.getItems().clear();
+        try {
+            for (String key : profileStore.keys()) {
+                if (key.endsWith(".host")) profileBox.getItems().add(key.substring(0, key.length() - 5));
+            }
+        } catch (BackingStoreException ex) {
+            showError("Could not read profiles", ex);
+        }
+        if (selected != null && profileBox.getItems().contains(selected)) profileBox.setValue(selected);
+    }
+
+    private void deleteSelectedProfile() {
+        String name = profileBox.getValue();
+        if (name == null) return;
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                "Delete profile '" + name + "'?", ButtonType.YES, ButtonType.NO);
+        if (confirm.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) return;
+        try {
+            String prefix = profileKey(name);
+            for (String suffix : List.of(".protocol", ".host", ".port", ".username", ".password", ".directory")) {
+                profileStore.remove(prefix + suffix);
+            }
+            profileStore.flush();
+            profileBox.setValue(null);
+            refreshProfiles();
+            status.setText("Profile deleted: " + name);
+        } catch (BackingStoreException ex) {
+            showError("Could not delete profile", ex);
+        }
+    }
+
+    private static String profileKey(String name) {
+        return name.replaceAll("[^A-Za-z0-9._-]", "_");
     }
 
     private void connect(ConnectionSettings settings) {
+        activeSettings = settings;
         setBusy(true, "Connecting to " + settings.host() + "…");
         Task<RemoteConnectionService> task = new Task<>() {
             @Override protected RemoteConnectionService call() throws Exception {
