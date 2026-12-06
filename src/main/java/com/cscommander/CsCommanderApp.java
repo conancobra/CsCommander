@@ -990,12 +990,32 @@ public class CsCommanderApp extends Application {
                         String itemName = FileSystemView.getFileSystemView().getSystemDisplayName(selectedDrive.shellItem());
                         if (itemName == null || itemName.isBlank()) itemName = selectedDrive.shellItem().getName();
                         String escapedName = itemName.replace("'", "''");
-                        String command = "$shell = New-Object -ComObject Shell.Application; "
+                        String command = "$ErrorActionPreference = 'Stop'; "
+                                + "$shell = New-Object -ComObject Shell.Application; "
                                 + "$pc = $shell.Namespace(17); "
                                 + "$item = $pc.ParseName('" + escapedName + "'); "
-                                + "if ($null -eq $item) { throw 'Gerät nicht im Windows-Shell-Ordner gefunden.' }; "
-                                + "$item.InvokeVerb('open')";
-                        new ProcessBuilder("powershell.exe", "-NoProfile", "-STA", "-Command", command).start();
+                                + "if ($null -eq $item) { throw ('Gerät nicht gefunden: " + escapedName + "') }; "
+                                + "$item.InvokeVerb()";
+                        Process process = new ProcessBuilder("powershell.exe", "-NoProfile", "-STA",
+                                "-ExecutionPolicy", "Bypass", "-Command", command)
+                                .redirectErrorStream(true).start();
+                        CompletableFuture.runAsync(() -> {
+                            try {
+                                String output = new String(process.getInputStream().readAllBytes(),
+                                        java.nio.charset.StandardCharsets.UTF_8).trim();
+                                int exitCode = process.waitFor();
+                                if (exitCode != 0) {
+                                    javafx.application.Platform.runLater(() -> error(
+                                            "Windows-Shell-Ort kann nicht geöffnet werden",
+                                            new IOException(output.isBlank()
+                                                    ? "PowerShell wurde mit Exit-Code " + exitCode + " beendet."
+                                                    : output)));
+                                }
+                            } catch (Exception ex) {
+                                javafx.application.Platform.runLater(() ->
+                                        error("Windows-Shell-Ort kann nicht geöffnet werden", ex));
+                            }
+                        });
                     } catch (Exception ex) {
                         error("Windows-Shell-Ort kann nicht geöffnet werden", ex);
                     }
