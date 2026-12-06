@@ -917,11 +917,6 @@ public class CsCommanderApp extends Application {
         rowDirection.setCellValueFactory(cell -> cell.getValue().directionProperty());
         rowDirection.setCellFactory(javafx.scene.control.cell.ComboBoxTableCell.forTableColumn(
                 "Keine", "Links → Rechts", "Rechts → Links"));
-        rowDirection.setOnEditCommit(event -> {
-            event.getRowValue().setDirection(event.getNewValue());
-            updateLocalSyncAvailability(table, rows, includeSubdirectories.isSelected(),
-                    includeEmptyDirectories.isSelected());
-        });
         table.getColumns().addAll(include, path, state, leftSize, rightSize, rowDirection);
         table.setEditable(true);
         table.setItems(FXCollections.observableArrayList(rows));
@@ -957,6 +952,18 @@ public class CsCommanderApp extends Application {
                     + selected + " ausgewählt");
             table.refresh();
         };
+        rowDirection.setOnEditCommit(event -> {
+            SyncRow row = event.getRowValue();
+            row.setDirection(event.getNewValue());
+            boolean differs = !"Identisch".equals(row.state);
+            boolean eligible = "Links → Rechts".equals(row.getDirection())
+                    ? row.local != null && (row.remote == null || differs)
+                    : "Rechts → Links".equals(row.getDirection())
+                    && row.remote != null && (row.local == null || differs);
+            row.setAvailable(eligible);
+            if (!eligible) row.setSelected(false);
+            table.refresh();
+        });
         direction.setOnAction(e -> {
             String selectedDirection = direction.getValue();
             rows.forEach(row -> row.setDirection(selectedDirection));
