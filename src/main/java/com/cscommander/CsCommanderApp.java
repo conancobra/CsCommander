@@ -1227,5 +1227,25 @@ public class CsCommanderApp extends Application {
         return String.format(Locale.ROOT, "%.1f %s", value, units[unit]);
     }
 
+    private static long parseHumanSize(String value) {
+        if (value == null || value.isBlank() || "<DIR>".equals(value)) return -1L;
+        String normalized = value.trim().replace(',', '.').toUpperCase(Locale.ROOT);
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("^([0-9]+(?:\\.[0-9]+)?)\\s*(B|KB|MB|GB|TB|PB)?$")
+                .matcher(normalized);
+        if (!matcher.matches()) return -1L;
+        double amount = Double.parseDouble(matcher.group(1));
+        String unit = matcher.group(2);
+        int power = switch (unit == null ? "B" : unit) {
+            case "KB" -> 1;
+            case "MB" -> 2;
+            case "GB" -> 3;
+            case "TB" -> 4;
+            case "PB" -> 5;
+            default -> 0;
+        };
+        return (long) (amount * Math.pow(1024, power));
+    }
+
     public static void main(String[] args) { launch(args); }
 }
