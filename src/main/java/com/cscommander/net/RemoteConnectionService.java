@@ -264,12 +264,27 @@ public final class RemoteConnectionService implements AutoCloseable {
     public synchronized void downloadDirectory(String remoteDirectory, Path localDirectory,
                                                java.util.function.LongConsumer progress) throws IOException {
         ensureConnected();
+        downloadDirectoryTracked(remoteDirectory, localDirectory, progress, new long[]{0L});
+    }
+
+    private synchronized void downloadDirectoryTracked(String remoteDirectory, Path localDirectory,
+                                                        java.util.function.LongConsumer progress,
+                                                        long[] totalTransferred) throws IOException {
+        ensureConnected();
         Files.createDirectories(localDirectory);
         for (RemoteEntry child : list(remoteDirectory)) {
             if (Thread.currentThread().isInterrupted()) throw new IOException("Download cancelled.");
             Path localChild = localDirectory.resolve(child.name());
-            if (child.directory()) downloadDirectory(child.path(), localChild, progress);
-            else download(child.path(), localChild, progress);
+            if (child.directory()) {
+                downloadDirectoryTracked(child.path(), localChild, progress, totalTransferred);
+            } else {
+                long[] previousFileBytes = {0L};
+                download(child.path(), localChild, bytes -> {
+                    totalTransferred[0] += bytes - previousFileBytes[0];
+                    previousFileBytes[0] = bytes;
+                    progress.accept(totalTransferred[0]);
+                });
+            }
         }
     }
 
