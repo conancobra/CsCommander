@@ -31,6 +31,8 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 /** Separate remote browser window for FTP, explicit FTPS and SFTP. */
 public final class RemoteBrowserWindow {
@@ -231,6 +233,7 @@ public final class RemoteBrowserWindow {
     private void storeProfile(String name, ConnectionSettings settings) {
         try {
             String prefix = profileKey(name);
+            profileStore.put(prefix + ".name", name);
             profileStore.put(prefix + ".protocol", settings.protocol().name());
             profileStore.put(prefix + ".host", settings.host());
             profileStore.put(prefix + ".port", Integer.toString(settings.port()));
@@ -251,7 +254,7 @@ public final class RemoteBrowserWindow {
         profileBox.getItems().clear();
         try {
             for (String key : profileStore.keys()) {
-                if (key.endsWith(".host")) profileBox.getItems().add(key.substring(0, key.length() - 5));
+                if (key.endsWith(".name")) profileBox.getItems().add(profileStore.get(key, key.substring(0, key.length() - 5)));
             }
         } catch (BackingStoreException ex) {
             showError("Could not read profiles", ex);
@@ -267,7 +270,7 @@ public final class RemoteBrowserWindow {
         if (confirm.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) return;
         try {
             String prefix = profileKey(name);
-            for (String suffix : List.of(".protocol", ".host", ".port", ".username", ".password", ".directory")) {
+            for (String suffix : List.of(".name", ".protocol", ".host", ".port", ".username", ".password", ".directory")) {
                 profileStore.remove(prefix + suffix);
             }
             profileStore.flush();
@@ -280,7 +283,7 @@ public final class RemoteBrowserWindow {
     }
 
     private static String profileKey(String name) {
-        return name.replaceAll("[^A-Za-z0-9._-]", "_");
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(name.getBytes(StandardCharsets.UTF_8));
     }
 
     private void connect(ConnectionSettings settings) {
