@@ -170,7 +170,7 @@ public class CsCommanderApp extends Application {
     private HBox buildFunctionSelector() {
         Label label = new Label("Funktionen:");
         ComboBox<String> selector = new ComboBox<>(FXCollections.observableArrayList(
-                "Keine", "FTP / SFTP"));
+                "Keine", "FTP / SFTP", "Vergleichen / Synchronisieren"));
         selector.setValue("Keine");
         selector.setOnAction(e -> {
             selectedFunction = selector.getValue() == null ? "Keine" : selector.getValue();
@@ -326,6 +326,175 @@ public class CsCommanderApp extends Application {
         Thread worker = new Thread(task, "ftp-transfer");
         worker.setDaemon(true); worker.start();
     }
+
+    private void compareAndSync() {
+        FilePane source = activePane;
+        FilePane target = source == leftPane ? rightPane : leftPane;
+        FilePane local = source.remoteMode ? target : source;
+        FilePane remote = source.remoteMode ? source : target;
+        if (local.remoteMode || !remote.remoteMode || remote.remoteConnection == null) {
+            info("Für den Vergleich muss ein Fenster lokal und das andere mit FTP / SFTP verbunden sein.");
+            return;
+        }
+        Task<List<SyncRow>> task = new Task<>() {
+            @Override protected List<SyncRow> call() throws Exception {
+                Map<String, SyncFile> localFiles = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+                try (var walk = Files.walk(local.currentDirectory)) {
+                    for (Path path : walk.filter(Files::isRegularFile).toList()) {
+                        String relative = local.currentDirectory.relativize(path).toString().replace('\\', '/');
+                        localFiles.put(relative, new SyncFile(path, null, Files.size(path),
+                                Files.getLastModifiedTime(path).toMillis()));
+                    }
+                }
+                Map<String, SyncFile> remoteFiles = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+                collectRemoteFiles(remote.remoteConnection, remote.remoteDirectory,
+                        remote.remoteDirectory, remoteFiles);
+                Set<String> all = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                all.addAll(localFiles.keySet());
+                all.addAll(remoteFiles.keySet());
+                List<SyncRow> rows = new ArrayList<>();
+                for (String relative : all) {
+                    SyncFile l = localFiles.get(relative), r = remoteFiles.get(relative);
+                    String state;
+                    if (l == null) state = "Nur FTP";
+                    else if (r == null) state = "Nur lokal";
+                    else if (l.size != r.size) state = "Unterschiedlich (Größe)";
+                    else if (l.modified > 0 && r.modified > 0
+                            && Math.abs(l.modified - r.modified) > 120_000L) state = "Prüfen (Datum)";
+                    else state = "Identisch";
+                    rows.add(new SyncRow(relative, state, l == null ? "" : humanSize(l.size),
+                            r == null ? "" : humanSize(r.size), l, r));
+                }
+                return rows;
+            }
+        };
+        task.setOnSucceeded(e -> showSyncDialog(local, remote, task.getValue()));
+        task.setOnFailed(e -> error("Verzeichnisvergleich fehlgeschlagen",
+                new IOException(String.valueOf(task.getException() == null ? "Unbekannter Fehler" :
+                        task.getException().getMessage()))));
+        Thread worker = new Thread(task, "folder-compare");
+        worker.setDaemon(true);
+        worker.start();
+        setStatus("Vergleiche lokale Dateien mit FTP…");
+    }
+
+    private void collectRemoteFiles(RemoteConnectionService connection, String root, String directory,
+                                    Map<String, SyncFile> result) throws IOException {
+        for (RemoteEntry entry : connection.list(directory)) {
+            if (entry.directory()) collectRemoteFiles(connection, root, entry.path(), result);
+            else {
+                String relative = entry.path().substring(root.length());
+                while (relative.startsWith("/")) relative = relative.substring(1);
+                result.put(relative, new SyncFile(null, entry.path(), entry.size(), entry.modifiedMillis()));
+            }
+        }
+    }
+
+    private void showSyncDialog(FilePane local, FilePane remote, List<SyncRow> rows) {
+        Dialog<Void> dialog = new Dialog<>();
+        dialog.setTitle("Verzeichnisvergleich");
+        dialog.setHeaderText("Lokal: " + local.currentDirectory + "    |    FTP: " + remote.remoteDirectory);
+        ComboBox<String> direction = new ComboBox<>(FXCollections.observableArrayList("Lokal → FTP", "FTP → Lokal"));
+        direction.setValue("Lokal → FTP");
+        Label summary = new Label(rows.size() + " Dateien — " +
+                rows.stream().filter(r -> !"Identisch".equals(r.state)).count() + " Abweichungen");
+        TableView<SyncRow> table = new TableView<>();
+        TableColumn<SyncRow, String> path = new TableColumn<>("Datei / relativer Pfad");
+        path.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().path));
+        TableColumn<SyncRow, String> state = new TableColumn<>("Ergebnis");
+        state.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().state));
+        TableColumn<SyncRow, String> localSize = new TableColumn<>("Lokal");
+        localSize.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().localSize));
+        TableColumn<SyncRow, String> remoteSize = new TableColumn<>("FTP");
+        remoteSize.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().remoteSize));
+        table.getColumns().addAll(path, state, localSize, remoteSize);
+        table.setItems(FXCollections.observableArrayList(rows));
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        table.setPrefSize(720, 420);
+        ButtonType syncType = new ButtonType("Synchronisieren", ButtonBar.ButtonData.OTHER);
+        dialog.getDialogPane().getButtonTypes().addAll(syncType, ButtonType.CLOSE);
+        Button syncButton = (Button) dialog.getDialogPane().lookupButton(syncType);
+        syncButton.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
+            boolean upload = "Lokal → FTP".equals(direction.getValue());
+            List<SyncRow> changes = rows.stream().filter(row ->
+                    upload ? row.local != null && !row.state.equals("Identisch")
+                            : row.remote != null && !row.state.equals("Identisch")).toList();
+            if (changes.isEmpty()) {
+                info("In dieser Richtung gibt es keine Dateien zu übertragen.");
+                event.consume();
+                return;
+            }
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                    changes.size() + " Datei(en) werden " + (upload ? "zum FTP-Server hochgeladen" :
+                            "vom FTP-Server heruntergeladen") + ". Vorhandene Zieldateien werden überschrieben. " +
+                            "Dateien, die nur im Ziel vorhanden sind, bleiben erhalten.",
+                    ButtonType.YES, ButtonType.NO);
+            confirm.setHeaderText("Synchronisierung bestätigen");
+            if (confirm.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) {
+                event.consume();
+                return;
+            }
+            syncButton.setDisable(true);
+            Task<Void> syncTask = new Task<>() {
+                @Override protected Void call() throws Exception {
+                    for (SyncRow row : changes) {
+                        if (upload) {
+                            String remotePath = remote.remoteDirectory +
+                                    (remote.remoteDirectory.endsWith("/") ? "" : "/") + row.path;
+                            ensureRemoteParent(remote.remoteConnection, remote.remoteDirectory, row.path);
+                            remote.remoteConnection.upload(row.local.path, remotePath);
+                        } else {
+                            Path destination = local.currentDirectory.resolve(row.path).normalize();
+                            if (!destination.startsWith(local.currentDirectory))
+                                throw new IOException("Ungültiger relativer Dateipfad: " + row.path);
+                            Files.createDirectories(destination.getParent());
+                            remote.remoteConnection.download(row.remote.remotePath, destination);
+                        }
+                    }
+                    return null;
+                }
+            };
+            syncTask.setOnSucceeded(done -> {
+                syncButton.setDisable(false);
+                local.refresh(); remote.refresh();
+                setStatus(changes.size() + " Datei(en) synchronisiert");
+                info(changes.size() + " Datei(en) erfolgreich synchronisiert.");
+            });
+            syncTask.setOnFailed(done -> {
+                syncButton.setDisable(false);
+                error("Synchronisierung fehlgeschlagen", new IOException(String.valueOf(
+                        syncTask.getException() == null ? "Unbekannter Fehler" : syncTask.getException().getMessage())));
+            });
+            Thread worker = new Thread(syncTask, "folder-sync");
+            worker.setDaemon(true); worker.start();
+            event.consume();
+        });
+        VBox content = new VBox(10, new HBox(8, new Label("Richtung:"), direction, summary), table);
+        content.setPadding(new Insets(8));
+        dialog.getDialogPane().setContent(content);
+        dialog.getDialogPane().setPrefWidth(760);
+        dialog.showAndWait();
+    }
+
+    private void ensureRemoteParent(RemoteConnectionService connection, String root, String relativeFile)
+            throws IOException {
+        String parent = relativeFile.contains("/") ? relativeFile.substring(0, relativeFile.lastIndexOf('/')) : "";
+        String current = root;
+        if (parent.isBlank()) return;
+        for (String part : parent.split("/")) {
+            String parentPath = current;
+            current = current.endsWith("/") ? current + part : current + "/" + part;
+            try { connection.createDirectory(parentPath, part); }
+            catch (IOException existsOrDenied) {
+                try { connection.list(current); }
+                catch (IOException notFound) { throw existsOrDenied; }
+            }
+        }
+    }
+
+    private record SyncFile(Path path, String remotePath, long size, long modified) {}
+    private record SyncRow(String path, String state, String localSize, String remoteSize,
+                           SyncFile local, SyncFile remote) {}
 
     private void copyPath(Path source, Path target) throws IOException {
         com.cscommander.fs.FileOperations.copy(source, target);
@@ -672,6 +841,12 @@ public class CsCommanderApp extends Application {
             }
             functionPanel.setVisible(true);
             functionPanel.setManaged(true);
+            if ("Vergleichen / Synchronisieren".equals(function)) {
+                Button compare = new Button("Lokalen Ordner mit FTP vergleichen…");
+                Label hint = new Label("Vergleicht den aktuellen Ordner beider Fenster");
+                compare.setOnAction(e -> compareAndSync());
+                functionPanel.getChildren().addAll(compare, hint);
+            }
             if ("FTP / SFTP".equals(function)) {
                 ComboBox<String> profiles = new ComboBox<>();
                 profiles.setPromptText("Gespeichertes Profil");
