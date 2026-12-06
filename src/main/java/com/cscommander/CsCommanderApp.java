@@ -291,9 +291,24 @@ public class CsCommanderApp extends Application {
         overwrite.setHeaderText("FTP-Dateiübertragung");
         if (overwrite.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) return;
 
+        Dialog<Void> transferDialog = new Dialog<>();
+        transferDialog.setTitle("Datentransfer");
+        transferDialog.setHeaderText(move ? "Dateien werden verschoben…" : "Dateien werden übertragen…");
+        Label transferMessage = new Label("Vorbereitung…");
+        ProgressBar transferProgress = new ProgressBar(0);
+        transferProgress.setPrefWidth(300);
+        VBox transferContent = new VBox(10, transferMessage, transferProgress);
+        transferContent.setPadding(new Insets(12));
+        transferDialog.getDialogPane().setContent(transferContent);
+        transferDialog.getDialogPane().getButtonTypes().clear();
+        transferDialog.show();
+
         Task<Void> task = new Task<>() {
             @Override protected Void call() throws Exception {
+                int completed = 0;
+                updateProgress(0, selected.size());
                 for (FileEntry item : selected) {
+                    updateMessage("Übertrage: " + item.name());
                     String name = item.name();
                     if (source.remoteMode) {
                         Path destination = localPane.currentDirectory.resolve(name);
@@ -313,16 +328,24 @@ public class CsCommanderApp extends Application {
                         else remotePane.remoteConnection.upload(item.path(), destination);
                         if (move) deleteTree(item.path());
                     }
+                    completed++;
+                    updateProgress(completed, selected.size());
                 }
                 return null;
             }
         };
+        transferMessage.textProperty().bind(task.messageProperty());
+        transferProgress.progressProperty().bind(task.progressProperty());
         task.setOnSucceeded(e -> {
+            transferDialog.close();
             source.refresh(); target.refresh();
             setStatus((move ? "Moved " : "Copied ") + selected.size() + " item(s) between local and FTP");
         });
-        task.setOnFailed(e -> error("FTP transfer failed", new IOException(
-                String.valueOf(task.getException() == null ? "Unknown error" : task.getException().getMessage()))));
+        task.setOnFailed(e -> {
+            transferDialog.close();
+            error("FTP transfer failed", new IOException(
+                    String.valueOf(task.getException() == null ? "Unknown error" : task.getException().getMessage())));
+        });
         Thread worker = new Thread(task, "ftp-transfer");
         worker.setDaemon(true); worker.start();
     }
@@ -720,7 +743,40 @@ public class CsCommanderApp extends Application {
             functionPanel.setManaged(false);
 
             TableColumn<FileEntry, String> name = new TableColumn<>("Name");
-            name.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().displayName()));
+            name.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().name()));
+            name.setCellFactory(column -> new TableCell<>() {
+                private final Label folderIcon = new Label("📁");
+                private final Label itemName = new Label();
+                private final HBox content = new HBox(7, folderIcon, itemName);
+                {
+                    content.setAlignment(Pos.CENTER_LEFT);
+                    folderIcon.setStyle("-fx-font-size: 12px;");
+                }
+                @Override protected void updateItem(String value, boolean empty) {
+                    super.updateItem(value, empty);
+                    if (empty || value == null) {
+                        setGraphic(null);
+                        setText(null);
+                        return;
+                    }
+                    FileEntry entry = getTableView().getItems().get(getIndex());
+                    if (entry.directory()) {
+                        folderIcon.setText("📁");
+                        itemName.setText(value);
+                        itemName.setStyle("-fx-text-fill: #1976d2; -fx-font-weight: bold;");
+                        folderIcon.setVisible(true);
+                        folderIcon.setManaged(true);
+                    } else {
+                        folderIcon.setText("");
+                        itemName.setText(value);
+                        itemName.setStyle("-fx-text-fill: -fx-text-base-color;");
+                        folderIcon.setVisible(false);
+                        folderIcon.setManaged(false);
+                    }
+                    setGraphic(content);
+                    setText(null);
+                }
+            });
             name.setPrefWidth(350);
             TableColumn<FileEntry, String> size = new TableColumn<>("Size");
             size.setCellValueFactory(c -> new ReadOnlyStringWrapper(
