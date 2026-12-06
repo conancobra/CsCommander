@@ -396,9 +396,12 @@ public class CsCommanderApp extends Application {
         dialog.setHeaderText("Lokal: " + local.currentDirectory + "    |    FTP: " + remote.remoteDirectory);
         ComboBox<String> direction = new ComboBox<>(FXCollections.observableArrayList("Lokal → FTP", "FTP → Lokal"));
         direction.setValue("Lokal → FTP");
-        Label summary = new Label(rows.size() + " Dateien — " +
-                rows.stream().filter(r -> !"Identisch".equals(r.state)).count() + " Abweichungen");
+        Label summary = new Label();
         TableView<SyncRow> table = new TableView<>();
+        TableColumn<SyncRow, Boolean> include = new TableColumn<>("Übertragen");
+        include.setCellValueFactory(c -> c.getValue().selectedProperty());
+        include.setCellFactory(javafx.scene.control.cell.CheckBoxTableCell.forTableColumn(include));
+        include.setPrefWidth(85);
         TableColumn<SyncRow, String> path = new TableColumn<>("Datei / relativer Pfad");
         path.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().path));
         TableColumn<SyncRow, String> state = new TableColumn<>("Ergebnis");
@@ -407,27 +410,49 @@ public class CsCommanderApp extends Application {
         localSize.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().localSize));
         TableColumn<SyncRow, String> remoteSize = new TableColumn<>("FTP");
         remoteSize.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().remoteSize));
-        table.getColumns().addAll(path, state, localSize, remoteSize);
+        table.getColumns().addAll(include, path, state, localSize, remoteSize);
+        table.setEditable(true);
         table.setItems(FXCollections.observableArrayList(rows));
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
-        table.setPrefSize(720, 420);
-        ButtonType syncType = new ButtonType("Synchronisieren", ButtonBar.ButtonData.OTHER);
+        table.setPrefSize(760, 440);
+        Runnable updateSelection = () -> {
+            boolean upload = "Lokal → FTP".equals(direction.getValue());
+            int differences = 0, selectedCount = 0;
+            for (SyncRow row : rows) {
+                boolean eligible = upload
+                        ? row.local != null && (row.remote == null || !row.state.equals("Identisch"))
+                        : row.remote != null && (row.local == null || !row.state.equals("Identisch"));
+                if (!row.state.equals("Identisch")) differences++;
+                row.setAvailable(eligible);
+                row.setSelected(eligible);
+                if (eligible) selectedCount++;
+            }
+            summary.setText(rows.size() + " Dateien | " + differences + " Abweichungen | " +
+                    selectedCount + " zur Übertragung ausgewählt");
+            table.refresh();
+        };
+        direction.setOnAction(e -> updateSelection.run());
+        updateSelection.run();
+        Button selectAll = new Button("Alle auswählen");
+        Button selectNone = new Button("Keine auswählen");
+        selectAll.setOnAction(e -> rows.stream().filter(SyncRow::isAvailable).forEach(row -> row.setSelected(true)));
+        selectNone.setOnAction(e -> rows.forEach(row -> row.setSelected(false)));
+        ButtonType syncType = new ButtonType("Auswahl synchronisieren", ButtonBar.ButtonData.OTHER);
         dialog.getDialogPane().getButtonTypes().addAll(syncType, ButtonType.CLOSE);
         Button syncButton = (Button) dialog.getDialogPane().lookupButton(syncType);
         syncButton.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
             boolean upload = "Lokal → FTP".equals(direction.getValue());
-            List<SyncRow> changes = rows.stream().filter(row ->
-                    upload ? row.local != null && !row.state.equals("Identisch")
-                            : row.remote != null && !row.state.equals("Identisch")).toList();
+            List<SyncRow> changes = rows.stream().filter(row -> row.isAvailable() && row.isSelected()).toList();
             if (changes.isEmpty()) {
-                info("In dieser Richtung gibt es keine Dateien zu übertragen.");
+                info("Bitte mindestens eine übertragbare Datei auswählen.");
                 event.consume();
                 return;
             }
             Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
-                    changes.size() + " Datei(en) werden " + (upload ? "zum FTP-Server hochgeladen" :
-                            "vom FTP-Server heruntergeladen") + ". Vorhandene Zieldateien werden überschrieben. " +
-                            "Dateien, die nur im Ziel vorhanden sind, bleiben erhalten.",
+                    changes.size() + " ausgewählte Datei(en) werden " +
+                    (upload ? "zum FTP-Server hochgeladen" : "vom FTP-Server heruntergeladen") +
+                    ". Vorhandene Zieldateien werden überschrieben. Nicht ausgewählte Dateien und " +
+                    "Dateien, die nur im Ziel vorhanden sind, bleiben unverändert.",
                     ButtonType.YES, ButtonType.NO);
             confirm.setHeaderText("Synchronisierung bestätigen");
             if (confirm.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) {
@@ -456,9 +481,11 @@ public class CsCommanderApp extends Application {
             };
             syncTask.setOnSucceeded(done -> {
                 syncButton.setDisable(false);
-                local.refresh(); remote.refresh();
+                local.refresh();
+                remote.refresh();
                 setStatus(changes.size() + " Datei(en) synchronisiert");
                 info(changes.size() + " Datei(en) erfolgreich synchronisiert.");
+                dialog.close();
             });
             syncTask.setOnFailed(done -> {
                 syncButton.setDisable(false);
@@ -466,13 +493,15 @@ public class CsCommanderApp extends Application {
                         syncTask.getException() == null ? "Unbekannter Fehler" : syncTask.getException().getMessage())));
             });
             Thread worker = new Thread(syncTask, "folder-sync");
-            worker.setDaemon(true); worker.start();
+            worker.setDaemon(true);
+            worker.start();
             event.consume();
         });
-        VBox content = new VBox(10, new HBox(8, new Label("Richtung:"), direction, summary), table);
+        VBox content = new VBox(10, new HBox(8, new Label("Richtung:"), direction, summary),
+                new HBox(8, selectAll, selectNone), table);
         content.setPadding(new Insets(8));
         dialog.getDialogPane().setContent(content);
-        dialog.getDialogPane().setPrefWidth(760);
+        dialog.getDialogPane().setPrefWidth(820);
         dialog.showAndWait();
     }
 
@@ -493,8 +522,23 @@ public class CsCommanderApp extends Application {
     }
 
     private record SyncFile(Path path, String remotePath, long size, long modified) {}
-    private record SyncRow(String path, String state, String localSize, String remoteSize,
-                           SyncFile local, SyncFile remote) {}
+    private static final class SyncRow {
+        final String path, state, localSize, remoteSize;
+        final SyncFile local, remote;
+        private final javafx.beans.property.BooleanProperty selected =
+                new javafx.beans.property.SimpleBooleanProperty(false);
+        private final javafx.beans.property.BooleanProperty available =
+                new javafx.beans.property.SimpleBooleanProperty(false);
+        SyncRow(String path, String state, String localSize, String remoteSize, SyncFile local, SyncFile remote) {
+            this.path = path; this.state = state; this.localSize = localSize; this.remoteSize = remoteSize;
+            this.local = local; this.remote = remote;
+        }
+        javafx.beans.property.BooleanProperty selectedProperty() { return selected; }
+        boolean isSelected() { return selected.get(); }
+        void setSelected(boolean value) { selected.set(value); }
+        boolean isAvailable() { return available.get(); }
+        void setAvailable(boolean value) { available.set(value); }
+    }
 
     private void copyPath(Path source, Path target) throws IOException {
         com.cscommander.fs.FileOperations.copy(source, target);
