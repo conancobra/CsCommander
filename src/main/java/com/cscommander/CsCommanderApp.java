@@ -1071,7 +1071,7 @@ public class CsCommanderApp extends Application {
                 setStatus(selected.size() + " Datei(en) synchronisiert.");
                 dialog.setResult(null);
                 dialog.close();
-                info(selected.size() + " Datei(en) erfolgreich synchronisiert.");
+
             });
             copyTask.setOnFailed(done -> {
                 progressClose.setDisable(false);
