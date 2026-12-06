@@ -349,9 +349,11 @@ public class CsCommanderApp extends Application {
                 int completed = 0;
                 long completedBytes = 0;
                 long transferTotalBytes = totalBytes;
-                if (downloading) {
-                    for (FileEntry item : selected) {
-                        if (item.directory()) transferTotalBytes += remotePane.remoteConnection.remoteDirectorySize(item.remotePath());
+                for (FileEntry item : selected) {
+                    if (item.directory()) {
+                        transferTotalBytes += downloading
+                                ? remotePane.remoteConnection.remoteDirectorySize(item.remotePath())
+                                : directorySize(item);
                     }
                 }
                 final long totalForProgress = transferTotalBytes;
@@ -403,7 +405,8 @@ public class CsCommanderApp extends Application {
                     long bytesDone = completedBytes;
                     javafx.application.Platform.runLater(() -> {
                         currentFileProgress.setProgress(1);
-                        overallLabel.setText("Gesamt: " + done + " von " + selected.size() + " Dateien");
+                        overallProgress.setProgress(Math.min(1.0, (double) bytesDone / Math.max(1L, totalForProgress)));
+                        overallLabel.setText("Gesamt: " + done + " von " + selected.size() + " Einträgen");
                         totalSizeLabel.setText("Übertragen: " + humanSize(bytesDone) + " von " + humanSize(totalBytes));
                     });
                     updateProgress(completedBytes, Math.max(1, transferTotalBytes));
@@ -417,7 +420,7 @@ public class CsCommanderApp extends Application {
         };
         task.messageProperty().addListener((obs, oldValue, newValue) ->
                 currentFileLabel.setText((downloading ? "Herunterladen: " : "Hochladen: ") + newValue));
-        overallProgress.progressProperty().bind(task.progressProperty());
+        // Progress is updated from actual transferred bytes, not just completed items.
 
         // Both the title-bar X and the visible CLOSE button cancel the live transfer.
         Runnable cancelTransfer = () -> {
