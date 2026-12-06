@@ -385,7 +385,7 @@ public class CsCommanderApp extends Application {
                 FilePane pane = activePane;
                 Task<Void> task = new Task<>() {
                     @Override protected Void call() throws Exception {
-                        pane.remoteConnection.createDirectory(name.trim());
+                        pane.remoteConnection.createDirectory(pane.remoteDirectory, name.trim());
                         return null;
                     }
                 };
