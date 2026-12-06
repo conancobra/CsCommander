@@ -204,7 +204,14 @@ public final class RemoteConnectionService implements AutoCloseable {
     public synchronized void uploadDirectory(Path localDirectory, String remoteDirectory) throws IOException {
         ensureConnected();
         if (!Files.isDirectory(localDirectory)) throw new IOException("Select a local folder.");
-        createRemoteDirectory(remoteDirectory);
+        try {
+            createRemoteDirectory(remoteDirectory);
+        } catch (IOException alreadyExistsOrDenied) {
+            // Permit merging into an existing remote directory; listing it
+            // distinguishes an existing accessible directory from a real failure.
+            try { list(remoteDirectory); }
+            catch (IOException notAnExistingDirectory) { throw alreadyExistsOrDenied; }
+        }
         try (var children = Files.list(localDirectory)) {
             for (Path child : children.toList()) {
                 String childRemote = join(remoteDirectory, child.getFileName().toString());
