@@ -35,6 +35,7 @@ public class CsCommanderApp extends Application {
     private FilePane leftPane;
     private FilePane rightPane;
     private FilePane activePane;
+    private RemoteBrowserWindow remoteBrowserWindow;
     private Label status;
     private final DateTimeFormatter dateFormat =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
@@ -143,6 +144,7 @@ public class CsCommanderApp extends Application {
         Button pack = button("Pack ZIP", e -> packSelected(stage));
         Button extract = button("Extract ZIP", e -> extractSelected(stage));
         Button refresh = button("Refresh", e -> refreshBoth());
+        Button remote = button("FTP / SFTP", e -> openRemoteBrowser(stage));
         Button swap = button("Swap panes", e -> {
             SplitPane split = (SplitPane) ((BorderPane) stage.getScene().getRoot()).getCenter();
             split.getItems().setAll(rightPane, leftPane);
@@ -151,11 +153,18 @@ public class CsCommanderApp extends Application {
             rightPane = temp;
             activePane = leftPane;
         });
-        HBox bar = new HBox(8, copy, move, mkdir, delete, pack, extract, refresh, swap);
+        HBox bar = new HBox(8, copy, move, mkdir, delete, pack, extract, remote, refresh, swap);
         bar.setPadding(new Insets(10));
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("toolbar");
         return bar;
+    }
+
+    private void openRemoteBrowser(Stage owner) {
+        if (remoteBrowserWindow == null) {
+            remoteBrowserWindow = new RemoteBrowserWindow(owner);
+        }
+        remoteBrowserWindow.show();
     }
 
     private HBox buildStatusBar() {
