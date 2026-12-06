@@ -433,9 +433,7 @@ public class CsCommanderApp extends Application {
             if (remotePane.remoteConnection == connection) {
                 remotePane.remoteConnection = null;
                 remotePane.remoteMode = false;
-                ftpPane = null;
-                selectedFunction = "Keine";
-                if (functionSelector != null) functionSelector.setValue("Keine");
+                // Keep the selected FTP function when the transfer dialog is closed.
                 updateFunctionPanels();
             }
         };
@@ -858,6 +856,7 @@ public class CsCommanderApp extends Application {
         private final TextField filterField = new TextField();
         private boolean showHidden;
         private final Set<Path> markedPaths = new LinkedHashSet<>();
+        private final Set<String> markedRemotePaths = new LinkedHashSet<>();
 
         FilePane(Path start) {
             currentDirectory = start;
@@ -913,16 +912,19 @@ public class CsCommanderApp extends Application {
                         return;
                     }
                     FileEntry entry = getTableView().getItems().get(getIndex());
+                    boolean marked = isMarked(entry);
                     if (entry.directory()) {
                         folderIcon.setText("📁");
                         itemName.setText(entry.isParent() ? ".." : value);
-                        itemName.setStyle("-fx-text-fill: #1976d2; -fx-font-weight: bold;");
+                        itemName.setStyle("-fx-text-fill: " + (marked ? "#c00000" : "#1976d2")
+                                + "; -fx-font-weight: bold;");
                         folderIcon.setVisible(true);
                         folderIcon.setManaged(true);
                     } else {
                         folderIcon.setText("");
                         itemName.setText(value);
-                        itemName.setStyle("-fx-text-fill: -fx-text-base-color;");
+                        itemName.setStyle(marked ? "-fx-text-fill: #c00000;"
+                                : "-fx-text-fill: -fx-text-base-color;");
                         folderIcon.setVisible(false);
                         folderIcon.setManaged(false);
                     }
@@ -944,12 +946,17 @@ public class CsCommanderApp extends Application {
             size.setComparator((a, b) -> Long.compare(CsCommanderApp.parseHumanSize(a), CsCommanderApp.parseHumanSize(b)));
             modified.setComparator(String.CASE_INSENSITIVE_ORDER);
             sortedEntries.comparatorProperty().bind(Bindings.createObjectBinding(() -> {
-                Comparator<FileEntry> current = table.getComparator();
-                Comparator<FileEntry> parentFirst = Comparator
+                Comparator<FileEntry> parentAndFoldersFirst = Comparator
                         .comparing((FileEntry item) -> !item.isParent())
                         .thenComparing(item -> !item.directory());
-                return current == null ? parentFirst
-                        : parentFirst.thenComparing((first, second) -> current.compare(first, second));
+                Comparator<FileEntry> alphabetical = Comparator.comparing(
+                        FileEntry::name, String.CASE_INSENSITIVE_ORDER);
+                Comparator<FileEntry> current = table.getComparator();
+                return current == null
+                        ? parentAndFoldersFirst.thenComparing(alphabetical)
+                        : parentAndFoldersFirst
+                                .thenComparing((first, second) -> current.compare(first, second))
+                                .thenComparing(alphabetical);
             }, table.comparatorProperty()));
             table.setItems(sortedEntries);
             table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
@@ -966,7 +973,7 @@ public class CsCommanderApp extends Application {
                         super.updateItem(item, empty);
                         if (empty || item == null) {
                             setStyle("");
-                        } else if (!item.remote() && markedPaths.contains(item.path()) && !isSelected()) {
+                        } else if (isMarked(item)) {
                             setStyle("-fx-text-background-color: #c00000;");
                         } else {
                             // The focused/current item remains readable in black,
@@ -1183,7 +1190,10 @@ public class CsCommanderApp extends Application {
                 task.setOnSucceeded(e -> {
                     entries.clear();
                     entries.add(new FileEntry(null, null, "..", true, 0, ""));
-                    for (RemoteEntry item : task.getValue()) {
+                    List<RemoteEntry> remoteItems = new ArrayList<>(task.getValue());
+                    remoteItems.sort(Comparator.comparing(RemoteEntry::directory).reversed()
+                            .thenComparing(RemoteEntry::name, String.CASE_INSENSITIVE_ORDER));
+                    for (RemoteEntry item : remoteItems) {
                         entries.add(new FileEntry(null, item.path(), item.name(), item.directory(),
                                 item.size(), item.modifiedMillis() <= 0 ? "—" :
                                 dateFormat.format(java.time.Instant.ofEpochMilli(item.modifiedMillis()))));
@@ -1224,6 +1234,7 @@ public class CsCommanderApp extends Application {
             if (!Files.isDirectory(normalized)) { info("Directory does not exist: " + normalized); return; }
             currentDirectory = normalized;
             markedPaths.clear();
+            markedRemotePaths.clear();
             refresh();
             activate();
         }
@@ -1269,19 +1280,34 @@ public class CsCommanderApp extends Application {
             if (selected != null) navigate(selected.toPath());
         }
 
+        private boolean isMarked(FileEntry item) {
+            if (item == null || item.isParent()) return false;
+            return item.remote() ? markedRemotePaths.contains(item.remotePath())
+                    : markedPaths.contains(item.path());
+        }
+
         private void toggleMarkedFocused() {
             FileEntry focused = table.getFocusModel().getFocusedItem();
             if (focused == null) focused = table.getSelectionModel().getSelectedItem();
-            if (focused == null || focused.remote()) return;
-            Path path = focused.path();
-            if (!markedPaths.add(path)) markedPaths.remove(path);
+            if (focused == null || focused.isParent()) return;
+            if (focused.remote()) {
+                if (!markedRemotePaths.add(focused.remotePath())) markedRemotePaths.remove(focused.remotePath());
+            } else {
+                if (!markedPaths.add(focused.path())) markedPaths.remove(focused.path());
+            }
             table.refresh();
-            setStatus(markedPaths.size() + " marked item(s) — " + path.getFileName());
+            setStatus((markedPaths.size() + markedRemotePaths.size())
+                    + " markierte Einträge — " + focused.name());
         }
 
         List<FileEntry> selectedEntries() {
+            if (remoteMode && !markedRemotePaths.isEmpty()) {
+                return entries.stream().filter(item -> !item.isParent() && item.remote()
+                        && markedRemotePaths.contains(item.remotePath())).toList();
+            }
             if (!remoteMode && !markedPaths.isEmpty()) {
-                return entries.stream().filter(item -> !item.isParent() && !item.remote() && markedPaths.contains(item.path())).toList();
+                return entries.stream().filter(item -> !item.isParent() && !item.remote()
+                        && markedPaths.contains(item.path())).toList();
             }
             List<FileEntry> selected = new ArrayList<>(table.getSelectionModel().getSelectedItems());
             selected.removeIf(FileEntry::isParent);
