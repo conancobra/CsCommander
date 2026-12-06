@@ -920,7 +920,9 @@ public class CsCommanderApp extends Application {
             modified.setComparator(String.CASE_INSENSITIVE_ORDER);
             sortedEntries.comparatorProperty().bind(Bindings.createObjectBinding(() -> {
                 Comparator<FileEntry> current = table.getComparator();
-                Comparator<FileEntry> parentFirst = Comparator.comparing((FileEntry item) -> !item.isParent());
+                Comparator<FileEntry> parentFirst = Comparator
+                        .comparing((FileEntry item) -> !item.isParent())
+                        .thenComparing(item -> !item.directory());
                 return current == null ? parentFirst : parentFirst.thenComparing(current);
             }, table.comparatorProperty()));
             table.setItems(sortedEntries);
