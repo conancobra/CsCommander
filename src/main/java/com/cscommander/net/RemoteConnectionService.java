@@ -42,6 +42,7 @@ public final class RemoteConnectionService implements AutoCloseable {
     private volatile FTPClient ftp;
     private volatile SSHClient ssh;
     private volatile SFTPClient sftp;
+    private volatile java.io.InputStream activeDownloadStream;
     private String currentDirectory = "/";
 
     public RemoteConnectionService(ConnectionSettings settings) throws IOException {
@@ -159,6 +160,7 @@ public final class RemoteConnectionService implements AutoCloseable {
             try (var output = Files.newOutputStream(target);
                  var input = ftp.retrieveFileStream(remotePath)) {
                 if (input == null) throw new IOException("Download failed: " + ftp.getReplyString());
+                activeDownloadStream = input;
                 byte[] buffer = new byte[64 * 1024];
                 int count;
                 while ((count = input.read(buffer)) != -1) {
@@ -170,6 +172,8 @@ public final class RemoteConnectionService implements AutoCloseable {
             } catch (IOException ex) {
                 Files.deleteIfExists(target);
                 throw ex;
+            } finally {
+                activeDownloadStream = null;
             }
             if (!ftp.completePendingCommand()) {
                 Files.deleteIfExists(target);
@@ -295,6 +299,7 @@ public final class RemoteConnectionService implements AutoCloseable {
     }
 
     @Override public void close() {
+        try { if (activeDownloadStream != null) activeDownloadStream.close(); } catch (IOException ignored) { }
         try { if (sftp != null) sftp.close(); } catch (IOException ignored) { }
         try { if (ssh != null) ssh.disconnect(); } catch (IOException ignored) { }
         try { if (ftp != null && ftp.isConnected()) ftp.disconnect(); } catch (IOException ignored) { }
