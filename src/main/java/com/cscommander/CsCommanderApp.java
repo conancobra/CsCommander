@@ -163,6 +163,7 @@ public class CsCommanderApp extends Application {
         // On startup, place the cursor on the parent-directory entry
         // in the left pane, ready for immediate keyboard navigation.
         leftPane.focusParentAfterRefresh = true;
+        rightPane.focusParentAfterRefresh = true;
         refreshBoth();
         leftPane.activate();
         javafx.application.Platform.runLater(() -> {
