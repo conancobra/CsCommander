@@ -141,18 +141,39 @@ public final class RemoteConnectionService implements AutoCloseable {
     public synchronized String currentDirectory() { return currentDirectory; }
 
     public synchronized void download(String remotePath, Path localFile) throws IOException {
+        download(remotePath, localFile, ignored -> { });
+    }
+
+    /** Downloads a file and reports bytes written so the UI can show live progress. */
+    public synchronized void download(String remotePath, Path localFile,
+                                      java.util.function.LongConsumer progress) throws IOException {
         ensureConnected();
         Path target = localFile.toAbsolutePath().normalize();
         Path parent = target.getParent();
         if (parent != null) Files.createDirectories(parent);
         if (protocol == Protocol.SFTP) {
             sftp.getFileTransfer().download(remotePath, target.toString());
+            progress.accept(Files.size(target));
         } else {
-            try (var output = Files.newOutputStream(target)) {
-                if (!ftp.retrieveFile(remotePath, output)) {
-                    Files.deleteIfExists(target);
-                    throw new IOException("Download failed: " + ftp.getReplyString());
+            long transferred = 0L;
+            try (var output = Files.newOutputStream(target);
+                 var input = ftp.retrieveFileStream(remotePath)) {
+                if (input == null) throw new IOException("Download failed: " + ftp.getReplyString());
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    if (Thread.currentThread().isInterrupted()) throw new IOException("Download cancelled.");
+                    output.write(buffer, 0, count);
+                    transferred += count;
+                    progress.accept(transferred);
                 }
+            } catch (IOException ex) {
+                Files.deleteIfExists(target);
+                throw ex;
+            }
+            if (!ftp.completePendingCommand()) {
+                Files.deleteIfExists(target);
+                throw new IOException("Download failed: " + ftp.getReplyString());
             }
         }
     }
@@ -233,12 +254,18 @@ public final class RemoteConnectionService implements AutoCloseable {
 
     /** Recursively downloads a remote directory, preserving its directory structure. */
     public synchronized void downloadDirectory(String remoteDirectory, Path localDirectory) throws IOException {
+        downloadDirectory(remoteDirectory, localDirectory, ignored -> { });
+    }
+
+    public synchronized void downloadDirectory(String remoteDirectory, Path localDirectory,
+                                               java.util.function.LongConsumer progress) throws IOException {
         ensureConnected();
         Files.createDirectories(localDirectory);
         for (RemoteEntry child : list(remoteDirectory)) {
+            if (Thread.currentThread().isInterrupted()) throw new IOException("Download cancelled.");
             Path localChild = localDirectory.resolve(child.name());
-            if (child.directory()) downloadDirectory(child.path(), localChild);
-            else download(child.path(), localChild);
+            if (child.directory()) downloadDirectory(child.path(), localChild, progress);
+            else download(child.path(), localChild, progress);
         }
     }
 
