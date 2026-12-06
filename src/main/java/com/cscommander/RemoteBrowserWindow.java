@@ -99,19 +99,21 @@ public final class RemoteBrowserWindow {
         download.setOnAction(e -> download());
         Button mkdir = new Button("New folder");
         mkdir.setOnAction(e -> createFolder());
+        Button rename = new Button("Rename");
+        rename.setOnAction(e -> renameSelected());
         Button delete = new Button("Delete");
         delete.setOnAction(e -> deleteSelected());
         Button refresh = new Button("Refresh");
         refresh.setOnAction(e -> loadDirectory());
 
         HBox toolbar = new HBox(8, connectButton, disconnectButton, new Separator(),
-                parent, refresh, upload, download, mkdir, delete);
+                parent, refresh, upload, download, mkdir, rename, delete);
         toolbar.setPadding(new Insets(10));
         VBox root = new VBox(8, toolbar, pathBar, table, status);
         root.setPadding(new Insets(10));
         VBox.setVgrow(table, Priority.ALWAYS);
         stage.setScene(new Scene(root, 920, 600));
-        stage.setOnCloseRequest(e -> disconnect());
+        stage.setOnCloseRequest(e -> { e.consume(); disconnect(); stage.hide(); });
         updateButtons();
     }
 
@@ -248,6 +250,21 @@ public final class RemoteBrowserWindow {
                 connection.createDirectory(name.trim());
                 return null;
             }, "Folder created", this::loadDirectory);
+        });
+    }
+
+    private void renameSelected() {
+        RemoteEntry selected = table.getSelectionModel().getSelectedItem();
+        if (connection == null || selected == null) return;
+        TextInputDialog dialog = new TextInputDialog(selected.name());
+        dialog.setHeaderText("Rename remote item");
+        dialog.setContentText("New name:");
+        dialog.showAndWait().ifPresent(name -> {
+            if (name.isBlank() || name.contains("/") || name.contains("\\\\")) return;
+            runIoTask("Renaming " + selected.name() + "…", () -> {
+                connection.rename(selected, name.trim());
+                return null;
+            }, "Renamed to " + name.trim(), this::loadDirectory);
         });
     }
 
