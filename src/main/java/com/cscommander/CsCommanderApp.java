@@ -790,7 +790,11 @@ public class CsCommanderApp extends Application {
         }
     }
 
-    private record SyncFile(Path path, String remotePath, long size, long modified) {}
+    private record SyncFile(Path path, String remotePath, long size, long modified, boolean directory) {
+        SyncFile(Path path, String remotePath, long size, long modified) {
+            this(path, remotePath, size, modified, false);
+        }
+    }
     private static final class SyncRow {
         final String path, localSize, remoteSize;
         String state;
@@ -808,6 +812,9 @@ public class CsCommanderApp extends Application {
         void setSelected(boolean value) { selected.set(value); }
         boolean isAvailable() { return available.get(); }
         void setAvailable(boolean value) { available.set(value); }
+        boolean isDirectory() {
+            return (local != null && local.directory) || (remote != null && remote.directory);
+        }
     }
 
     /**
@@ -854,10 +861,22 @@ public class CsCommanderApp extends Application {
     private Map<String, SyncFile> collectLocalFiles(Path root) throws IOException {
         Map<String, SyncFile> result = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         try (var walk = Files.walk(root)) {
-            for (Path file : walk.filter(Files::isRegularFile).toList()) {
+            List<Path> paths = walk.toList();
+            for (Path file : paths) {
+                if (!Files.isRegularFile(file)) continue;
                 String relative = root.relativize(file).toString().replace('\\', '/');
                 result.put(relative, new SyncFile(file, null, Files.size(file),
                         Files.getLastModifiedTime(file).toMillis()));
+            }
+            for (Path directory : paths) {
+                if (directory.equals(root) || !Files.isDirectory(directory)) continue;
+                try (var children = Files.list(directory)) {
+                    if (children.findAny().isEmpty()) {
+                        String relative = root.relativize(directory).toString().replace('\\', '/');
+                        result.put(relative, new SyncFile(directory, null, 0,
+                                Files.getLastModifiedTime(directory).toMillis(), true));
+                    }
+                }
             }
         }
         return result;
@@ -871,6 +890,11 @@ public class CsCommanderApp extends Application {
                 "Links → Rechts", "Rechts → Links"));
         direction.setValue("Links → Rechts");
         CheckBox compareContent = new CheckBox("Dateiinhalte byteweise vergleichen");
+        CheckBox includeSubdirectories = new CheckBox("Unterverzeichnisse einbeziehen");
+        includeSubdirectories.setSelected(true);
+        CheckBox includeEmptyDirectories = new CheckBox("Leere Ordner einbeziehen");
+        includeEmptyDirectories.setSelected(true);
+        CheckBox ignoreDates = new CheckBox("Datum/Uhrzeit ignorieren");
         Label summary = new Label();
         TableView<SyncRow> table = new TableView<>();
         TableColumn<SyncRow, Boolean> include = new TableColumn<>("Synchronisieren");
@@ -892,8 +916,19 @@ public class CsCommanderApp extends Application {
 
         Runnable update = () -> {
             boolean leftToRight = "Links → Rechts".equals(direction.getValue());
+            List<SyncRow> visible = rows.stream().filter(row ->
+                    (includeSubdirectories.isSelected() || !row.path.contains("/"))
+                    && (includeEmptyDirectories.isSelected() || !row.isDirectory())).toList();
+            table.setItems(FXCollections.observableArrayList(visible));
             int different = 0, selected = 0;
-            for (SyncRow row : rows) {
+            for (SyncRow row : visible) {
+                if (row.local != null && row.remote != null) {
+                    if (row.local.size != row.remote.size) row.state = "Unterschiedlich (Größe)";
+                    else if (!ignoreDates.isSelected()
+                            && Math.abs(row.local.modified - row.remote.modified) > 2000L)
+                        row.state = "Unterschiedlich (Datum)";
+                    else if (!"Unterschiedlich (Inhalt)".equals(row.state)) row.state = "Identisch";
+                }
                 boolean differs = !"Identisch".equals(row.state);
                 if (differs) different++;
                 boolean available = leftToRight
@@ -903,18 +938,21 @@ public class CsCommanderApp extends Application {
                 row.setSelected(available);
                 if (available) selected++;
             }
-            summary.setText(rows.size() + " Dateien | " + different + " Abweichungen | "
+            summary.setText(visible.size() + " Einträge | " + different + " Abweichungen | "
                     + selected + " ausgewählt");
             table.refresh();
         };
         direction.setOnAction(e -> update.run());
+        includeSubdirectories.setOnAction(e -> update.run());
+        includeEmptyDirectories.setOnAction(e -> update.run());
+        ignoreDates.setOnAction(e -> update.run());
         update.run();
 
         compareContent.setOnAction(e -> {
             Task<Void> contentTask = new Task<>() {
                 @Override protected Void call() throws Exception {
                     for (SyncRow row : rows) {
-                        if (row.local != null && row.remote != null
+                        if (!row.isDirectory() && row.local != null && row.remote != null
                                 && row.local.size == row.remote.size) {
                             boolean same = Files.mismatch(row.local.path, row.remote.path) == -1L;
                             row.state = same ? "Identisch" : "Unterschiedlich (Inhalt)";
@@ -941,7 +979,7 @@ public class CsCommanderApp extends Application {
         Button sync = (Button) dialog.getDialogPane().lookupButton(syncType);
         sync.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
             boolean leftToRight = "Links → Rechts".equals(direction.getValue());
-            List<SyncRow> selected = rows.stream()
+            List<SyncRow> selected = table.getItems().stream()
                     .filter(row -> row.isAvailable() && row.isSelected()).toList();
             if (selected.isEmpty()) {
                 info("Keine übertragbaren Dateien ausgewählt.");
@@ -977,9 +1015,13 @@ public class CsCommanderApp extends Application {
                         Path target = targetRoot.resolve(row.path).normalize();
                         if (!target.startsWith(targetRoot))
                             throw new IOException("Ungültiger relativer Pfad: " + row.path);
-                        Files.createDirectories(target.getParent());
-                        Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING,
-                                StandardCopyOption.COPY_ATTRIBUTES);
+                        if (row.isDirectory()) {
+                            Files.createDirectories(target);
+                        } else {
+                            Files.createDirectories(target.getParent());
+                            Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING,
+                                    StandardCopyOption.COPY_ATTRIBUTES);
+                        }
                         updateProgress(++done, selected.size());
                     }
                     return null;
@@ -1010,7 +1052,8 @@ public class CsCommanderApp extends Application {
             event.consume();
         });
         VBox content = new VBox(10,
-                new HBox(8, new Label("Richtung:"), direction, compareContent, summary),
+                new HBox(8, new Label("Richtung:"), direction, summary),
+                new HBox(8, includeSubdirectories, includeEmptyDirectories, ignoreDates, compareContent),
                 new HBox(8, all, none), table);
         content.setPadding(new Insets(8));
         dialog.getDialogPane().setContent(content);
