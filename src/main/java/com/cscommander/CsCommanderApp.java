@@ -987,7 +987,7 @@ public class CsCommanderApp extends Application {
                         // MTP devices are children of "This PC"; Explorer often resolves
                         // their Java ShellFolder path only to the parent. Ask the Windows
                         // Shell COM automation to open the named device directly.
-                        String itemName = fileSystemView.getSystemDisplayName(selectedDrive.shellItem());
+                        String itemName = FileSystemView.getFileSystemView().getSystemDisplayName(selectedDrive.shellItem());
                         if (itemName == null || itemName.isBlank()) itemName = selectedDrive.shellItem().getName();
                         String escapedName = itemName.replace("'", "''");
                         String command = "$shell = New-Object -ComObject Shell.Application; "
