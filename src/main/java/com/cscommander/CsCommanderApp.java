@@ -803,6 +803,8 @@ public class CsCommanderApp extends Application {
                 new javafx.beans.property.SimpleBooleanProperty(false);
         private final javafx.beans.property.BooleanProperty available =
                 new javafx.beans.property.SimpleBooleanProperty(false);
+        private final javafx.beans.property.StringProperty direction =
+                new javafx.beans.property.SimpleStringProperty("Links → Rechts");
         SyncRow(String path, String state, String localSize, String remoteSize, SyncFile local, SyncFile remote) {
             this.path = path; this.state = state; this.localSize = localSize; this.remoteSize = remoteSize;
             this.local = local; this.remote = remote;
@@ -815,6 +817,9 @@ public class CsCommanderApp extends Application {
         boolean isDirectory() {
             return (local != null && local.directory) || (remote != null && remote.directory);
         }
+        javafx.beans.property.StringProperty directionProperty() { return direction; }
+        String getDirection() { return direction.get(); }
+        void setDirection(String value) { direction.set(value); }
     }
 
     /**
@@ -908,7 +913,16 @@ public class CsCommanderApp extends Application {
         leftSize.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().localSize));
         TableColumn<SyncRow, String> rightSize = new TableColumn<>("Rechts");
         rightSize.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().remoteSize));
-        table.getColumns().addAll(include, path, state, leftSize, rightSize);
+        TableColumn<SyncRow, String> rowDirection = new TableColumn<>("Richtung");
+        rowDirection.setCellValueFactory(cell -> cell.getValue().directionProperty());
+        rowDirection.setCellFactory(javafx.scene.control.cell.ComboBoxTableCell.forTableColumn(
+                "Keine", "Links → Rechts", "Rechts → Links"));
+        rowDirection.setOnEditCommit(event -> {
+            event.getRowValue().setDirection(event.getNewValue());
+            updateLocalSyncAvailability(table, rows, includeSubdirectories.isSelected(),
+                    includeEmptyDirectories.isSelected());
+        });
+        table.getColumns().addAll(include, path, state, leftSize, rightSize, rowDirection);
         table.setEditable(true);
         table.setItems(FXCollections.observableArrayList(rows));
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
@@ -931,7 +945,8 @@ public class CsCommanderApp extends Application {
                 }
                 boolean differs = !"Identisch".equals(row.state);
                 if (differs) different++;
-                boolean available = leftToRight
+                boolean rowLeftToRight = "Links → Rechts".equals(row.getDirection());
+                boolean available = "Keine".equals(row.getDirection()) ? false : rowLeftToRight
                         ? row.local != null && (row.remote == null || differs)
                         : row.remote != null && (row.local == null || differs);
                 row.setAvailable(available);
@@ -942,10 +957,15 @@ public class CsCommanderApp extends Application {
                     + selected + " ausgewählt");
             table.refresh();
         };
-        direction.setOnAction(e -> update.run());
+        direction.setOnAction(e -> {
+            String selectedDirection = direction.getValue();
+            rows.forEach(row -> row.setDirection(selectedDirection));
+            update.run();
+        });
         includeSubdirectories.setOnAction(e -> update.run());
         includeEmptyDirectories.setOnAction(e -> update.run());
         ignoreDates.setOnAction(e -> update.run());
+        rows.forEach(row -> row.setDirection(direction.getValue()));
         update.run();
 
         compareContent.setOnAction(e -> {
@@ -978,18 +998,17 @@ public class CsCommanderApp extends Application {
         dialog.getDialogPane().getButtonTypes().addAll(syncType, ButtonType.CLOSE);
         Button sync = (Button) dialog.getDialogPane().lookupButton(syncType);
         sync.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
-            boolean leftToRight = "Links → Rechts".equals(direction.getValue());
             List<SyncRow> selected = table.getItems().stream()
-                    .filter(row -> row.isAvailable() && row.isSelected()).toList();
+                    .filter(row -> row.isAvailable() && row.isSelected()
+                            && !"Keine".equals(row.getDirection())).toList();
             if (selected.isEmpty()) {
                 info("Keine übertragbaren Dateien ausgewählt.");
                 event.consume();
                 return;
             }
             Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
-                    selected.size() + " Datei(en) werden " +
-                    (leftToRight ? "von links nach rechts" : "von rechts nach links") +
-                    " kopiert. Vorhandene Zieldateien werden überschrieben. Dateien, die nur im Ziel " +
+                    selected.size() + " Eintrag/Einträge werden gemäß der Richtungsspalte kopiert. " +
+                    "Vorhandene Zieldateien werden überschrieben. Dateien, die nur im Ziel " +
                     "vorhanden sind, werden nicht gelöscht.", ButtonType.YES, ButtonType.NO);
             confirm.setHeaderText("Synchronisierung bestätigen");
             if (confirm.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) {
@@ -1010,6 +1029,7 @@ public class CsCommanderApp extends Application {
                     int done = 0;
                     for (SyncRow row : selected) {
                         updateMessage("Kopiere: " + row.path);
+                        boolean leftToRight = "Links → Rechts".equals(row.getDirection());
                         Path source = (leftToRight ? row.local : row.remote).path;
                         Path targetRoot = leftToRight ? rightRoot : leftRoot;
                         Path target = targetRoot.resolve(row.path).normalize();
