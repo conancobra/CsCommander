@@ -36,7 +36,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.prefs.Preferences;
 import java.util.stream.Collectors;
-import javax.swing.file.FileSystemView;
+import javax.swing.filechooser.FileSystemView;
 
 /** First working CsCommander milestone: independent dual-pane local file browsing. */
 public class CsCommanderApp extends Application {
