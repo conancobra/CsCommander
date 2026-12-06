@@ -1374,8 +1374,14 @@ public class CsCommanderApp extends Application {
             if (selected == null) return;
             if (selected.isParent()) { goParent(); return; }
             if (remoteMode) {
-                if (selected.directory()) { remoteDirectory = selected.remotePath(); refresh(); }
-                else info("Remote file selected: use F5 to copy it to the other pane.");
+                if (selected.directory()) {
+                    focusParentAfterRefresh = true;
+                    remoteDirectory = selected.remotePath();
+                    refresh();
+                } else info("Remote file selected: use F5 to copy it to the other pane.");
+            } else if (selected.directory()) {
+                focusParentAfterRefresh = true;
+                navigate(selected.path());
             } else open(selected.path());
         }
 
