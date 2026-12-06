@@ -125,8 +125,17 @@ public class CsCommanderApp extends Application {
             if (!isMaximized) javafx.application.Platform.runLater(saveNormalBounds);
         });
         stage.setOnCloseRequest(event -> {
-            if (leftPane.remoteConnection != null) leftPane.remoteConnection.close();
-            if (rightPane.remoteConnection != null) rightPane.remoteConnection.close();
+            // Never perform network shutdown on the JavaFX application thread.
+            // A stalled FTP/FTPS/SFTP disconnect must not prevent the window from closing.
+            RemoteConnectionService leftConnection = leftPane.remoteConnection;
+            RemoteConnectionService rightConnection = rightPane.remoteConnection;
+            Thread connectionCleanup = new Thread(() -> {
+                if (leftConnection != null) leftConnection.close();
+                if (rightConnection != null && rightConnection != leftConnection) rightConnection.close();
+            }, "connection-shutdown");
+            connectionCleanup.setDaemon(true);
+            connectionCleanup.start();
+
             windowPrefs.putBoolean("maximized", stage.isMaximized());
             saveNormalBounds.run();
             try { windowPrefs.flush(); } catch (java.util.prefs.BackingStoreException ignored) { }
