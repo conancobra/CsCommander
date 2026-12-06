@@ -333,11 +333,12 @@ public class CsCommanderApp extends Application {
         ProgressBar currentFileProgress = new ProgressBar(-1);
         currentFileProgress.setPrefWidth(390);
         Label overallLabel = new Label("Gesamt: 0 von " + selected.size() + " Dateien");
-        Label totalSizeLabel = new Label("Gesamtgröße: " + humanSize(totalBytes));
+        Label totalSizeLabel = new Label("Gesamtgröße: wird ermittelt…");
+        Label speedLabel = new Label("Geschwindigkeit: —");
         ProgressBar overallProgress = new ProgressBar(0);
         overallProgress.setPrefWidth(390);
         VBox transferContent = new VBox(8, currentFileLabel, currentSizeLabel,
-                currentFileProgress, new Separator(), overallLabel, totalSizeLabel, overallProgress);
+                currentFileProgress, new Separator(), overallLabel, totalSizeLabel, speedLabel, overallProgress);
         transferContent.setPadding(new Insets(12));
         transferDialog.getDialogPane().setContent(transferContent);
         transferDialog.getDialogPane().getButtonTypes().setAll(ButtonType.CLOSE);
@@ -346,7 +347,17 @@ public class CsCommanderApp extends Application {
             @Override protected Void call() throws Exception {
                 int completed = 0;
                 long completedBytes = 0;
-                updateProgress(0, Math.max(1, totalBytes));
+                long transferTotalBytes = totalBytes;
+                if (downloading) {
+                    for (FileEntry item : selected) {
+                        if (item.directory()) transferTotalBytes += remotePane.remoteConnection.remoteDirectorySize(item.remotePath());
+                    }
+                }
+                final long totalForProgress = transferTotalBytes;
+                javafx.application.Platform.runLater(() ->
+                        totalSizeLabel.setText("Gesamtgröße: " + humanSize(totalForProgress)));
+                long transferStarted = System.nanoTime();
+                updateProgress(0, Math.max(1, transferTotalBytes));
                 for (FileEntry item : selected) {
                     if (isCancelled()) break;
                     long itemSize = item.directory() ? directorySize(item) : item.size();
@@ -385,7 +396,11 @@ public class CsCommanderApp extends Application {
                         overallLabel.setText("Gesamt: " + done + " von " + selected.size() + " Dateien");
                         totalSizeLabel.setText("Übertragen: " + humanSize(bytesDone) + " von " + humanSize(totalBytes));
                     });
-                    updateProgress(completedBytes, Math.max(1, totalBytes));
+                    updateProgress(completedBytes, Math.max(1, transferTotalBytes));
+                    long elapsedNanos = Math.max(1L, System.nanoTime() - transferStarted);
+                    double bytesPerSecond = completedBytes * 1_000_000_000.0 / elapsedNanos;
+                    String speed = humanSize((long) bytesPerSecond) + "/s";
+                    javafx.application.Platform.runLater(() -> speedLabel.setText("Geschwindigkeit: " + speed));
                 }
                 return null;
             }
