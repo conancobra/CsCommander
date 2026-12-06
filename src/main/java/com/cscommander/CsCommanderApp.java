@@ -983,15 +983,19 @@ public class CsCommanderApp extends Application {
                         if (!System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
                             throw new UnsupportedOperationException("Windows-Shell-Orte sind nur unter Windows verfügbar.");
                         }
-                        // getAbsolutePath() resolves virtual ShellFolder objects to the
-                        // user profile (often Documents). getPath() preserves the Shell
-                        // parsing name, which Explorer can resolve for This PC, Network
-                        // and MTP devices.
-                        String shellPath = selectedDrive.shellItem().getPath();
-                        if (shellPath == null || shellPath.isBlank()) {
-                            throw new IOException("Windows hat keinen Shell-Pfad für diesen Eintrag geliefert.");
-                        }
-                        new ProcessBuilder("explorer.exe", shellPath).start();
+                        // Network namespace entries can be opened by their Shell path.
+                        // MTP devices are children of "This PC"; Explorer often resolves
+                        // their Java ShellFolder path only to the parent. Ask the Windows
+                        // Shell COM automation to open the named device directly.
+                        String itemName = fileSystemView.getSystemDisplayName(selectedDrive.shellItem());
+                        if (itemName == null || itemName.isBlank()) itemName = selectedDrive.shellItem().getName();
+                        String escapedName = itemName.replace("'", "''");
+                        String command = "$shell = New-Object -ComObject Shell.Application; "
+                                + "$pc = $shell.Namespace(17); "
+                                + "$item = $pc.ParseName('" + escapedName + "'); "
+                                + "if ($null -eq $item) { throw 'Gerät nicht im Windows-Shell-Ordner gefunden.' }; "
+                                + "$item.InvokeVerb('open')";
+                        new ProcessBuilder("powershell.exe", "-NoProfile", "-STA", "-Command", command).start();
                     } catch (Exception ex) {
                         error("Windows-Shell-Ort kann nicht geöffnet werden", ex);
                     }
