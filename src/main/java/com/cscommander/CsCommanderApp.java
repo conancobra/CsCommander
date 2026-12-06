@@ -230,6 +230,14 @@ public class CsCommanderApp extends Application {
     }
 
     private void handleShortcut(KeyEvent event) {
+        // Let text fields handle Backspace/Delete themselves. Otherwise these
+        // global shortcuts navigate to the parent or delete a file while the
+        // user is editing the filter text.
+        if (event.getTarget() instanceof TextInputControl
+                && (event.getCode() == KeyCode.BACK_SPACE || event.getCode() == KeyCode.DELETE)) {
+            return;
+        }
+
         if (event.isControlDown() && event.getCode() == KeyCode.F) {
             reconnectLastFtpConnection();
             event.consume();
