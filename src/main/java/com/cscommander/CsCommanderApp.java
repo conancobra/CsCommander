@@ -44,6 +44,7 @@ public class CsCommanderApp extends Application {
     private FilePane activePane;
     private FilePane ftpPane;
     private String selectedFunction = "Keine";
+    private ComboBox<String> functionSelector;
     private Label status;
     private final DateTimeFormatter dateFormat =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
@@ -183,6 +184,7 @@ public class CsCommanderApp extends Application {
         Label label = new Label("Funktionen:");
         ComboBox<String> selector = new ComboBox<>(FXCollections.observableArrayList(
                 "Keine", "FTP / SFTP", "Vergleichen / Synchronisieren"));
+        functionSelector = selector;
         selector.setValue("Keine");
         selector.setOnAction(e -> {
             selectedFunction = selector.getValue() == null ? "Keine" : selector.getValue();
@@ -795,7 +797,7 @@ public class CsCommanderApp extends Application {
             filterField.textProperty().addListener((obs, oldValue, newValue) -> {
                 String query = newValue == null ? "" : newValue.trim().toLowerCase(Locale.ROOT);
                 filteredEntries.setPredicate(item ->
-                        query.isEmpty() || item.displayName().toLowerCase(Locale.ROOT).contains(query));
+                        item.isParent() || query.isEmpty() || item.displayName().toLowerCase(Locale.ROOT).contains(query));
             });
 
             HBox pathBar = new HBox(6, paneTitle, pathField, up, browse, reload, filterField);
@@ -831,7 +833,7 @@ public class CsCommanderApp extends Application {
                     FileEntry entry = getTableView().getItems().get(getIndex());
                     if (entry.directory()) {
                         folderIcon.setText("📁");
-                        itemName.setText(value);
+                        itemName.setText(entry.isParent() ? ".." : value);
                         itemName.setStyle("-fx-text-fill: #1976d2; -fx-font-weight: bold;");
                         folderIcon.setVisible(true);
                         folderIcon.setManaged(true);
@@ -861,7 +863,7 @@ public class CsCommanderApp extends Application {
             modified.setComparator(String.CASE_INSENSITIVE_ORDER);
             sortedEntries.comparatorProperty().bind(Bindings.createObjectBinding(() -> {
                 Comparator<FileEntry> current = table.getComparator();
-                Comparator<FileEntry> parentFirst = Comparator.comparing(FileEntry::isParent).reversed();
+                Comparator<FileEntry> parentFirst = Comparator.comparing((FileEntry item) -> !item.isParent());
                 return current == null ? parentFirst : parentFirst.thenComparing(current);
             }, table.comparatorProperty()));
             table.setItems(sortedEntries);
@@ -1048,10 +1050,12 @@ public class CsCommanderApp extends Application {
                     if (remoteConnection != null) remoteConnection.close();
                     remoteConnection = null;
                     remoteMode = false;
-                    ftpPane = this;
+                    ftpPane = null;
                     connectionLabel.setText("Nicht verbunden");
+                    selectedFunction = "Keine";
+                    if (functionSelector != null) functionSelector.setValue("Keine");
+                    updateFunctionPanels();
                     refresh();
-                    showFunctionPanel("FTP / SFTP");
                 });
                 deleteProfile.setOnAction(e -> {
                     String name = profiles.getValue();
