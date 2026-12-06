@@ -1033,7 +1033,10 @@ public class CsCommanderApp extends Application {
             bar.setPrefWidth(360);
             progress.getDialogPane().setContent(new VBox(10, message, bar));
             progress.getDialogPane().setPadding(new Insets(14));
-            progress.getDialogPane().getButtonTypes().clear();
+            ButtonType progressCloseType = new ButtonType("Schließen", ButtonBar.ButtonData.CANCEL_CLOSE);
+            progress.getDialogPane().getButtonTypes().setAll(progressCloseType);
+            Button progressClose = (Button) progress.getDialogPane().lookupButton(progressCloseType);
+            progressClose.setDisable(true);
             Task<Void> copyTask = new Task<>() {
                 @Override protected Void call() throws Exception {
                     int done = 0;
@@ -1060,15 +1063,18 @@ public class CsCommanderApp extends Application {
             message.textProperty().bind(copyTask.messageProperty());
             bar.progressProperty().bind(copyTask.progressProperty());
             copyTask.setOnSucceeded(done -> {
+                progressClose.setDisable(false);
                 progress.close();
                 sync.setDisable(false);
                 leftPane.refresh();
                 rightPane.refresh();
                 setStatus(selected.size() + " Datei(en) synchronisiert.");
-                info(selected.size() + " Datei(en) erfolgreich synchronisiert.");
+                dialog.setResult(null);
                 dialog.close();
+                info(selected.size() + " Datei(en) erfolgreich synchronisiert.");
             });
             copyTask.setOnFailed(done -> {
+                progressClose.setDisable(false);
                 progress.close();
                 sync.setDisable(false);
                 error("Synchronisierung fehlgeschlagen", new IOException(String.valueOf(
