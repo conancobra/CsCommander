@@ -50,7 +50,7 @@ public class CsCommanderApp extends Application {
         SplitPane panes = new SplitPane(leftPane, rightPane);
         panes.setDividerPositions(0.5);
         root.setCenter(panes);
-        VBox bottomArea = new VBox(buildTopBar(stage), buildStatusBar());
+        VBox bottomArea = new VBox(buildTopBar(stage), buildFunctionSelector(), buildStatusBar());
         root.setBottom(bottomArea);
 
         // Explicitly request the native Windows frame (title bar, system
@@ -165,6 +165,26 @@ public class CsCommanderApp extends Application {
             remoteBrowserWindow = new RemoteBrowserWindow(owner);
         }
         remoteBrowserWindow.show();
+    }
+
+    private HBox buildFunctionSelector() {
+        Label label = new Label("Funktionen:");
+        ComboBox<String> selector = new ComboBox<>(FXCollections.observableArrayList(
+                "Keine", "FTP / SFTP"));
+        selector.setValue("Keine");
+        selector.setOnAction(e -> {
+            String selected = selector.getValue();
+            if ("FTP / SFTP".equals(selected)) {
+                activePane.showFunctionPanel("FTP / SFTP");
+            } else {
+                activePane.showFunctionPanel(null);
+            }
+        });
+        HBox bar = new HBox(8, label, selector);
+        bar.setAlignment(Pos.CENTER_LEFT);
+        bar.setPadding(new Insets(5, 10, 5, 10));
+        bar.getStyleClass().add("toolbar");
+        return bar;
     }
 
     private HBox buildStatusBar() {
@@ -314,6 +334,7 @@ public class CsCommanderApp extends Application {
         private Path currentDirectory;
         private final TextField pathField = new TextField();
         private final TableView<FileEntry> table = new TableView<>();
+        private final HBox functionPanel = new HBox(8);
         private final ObservableList<FileEntry> entries = FXCollections.observableArrayList();
         private final FilteredList<FileEntry> filteredEntries = new FilteredList<>(entries, item -> true);
         private final TextField filterField = new TextField();
@@ -348,6 +369,13 @@ public class CsCommanderApp extends Application {
             pathBar.setPadding(new Insets(8));
             HBox.setHgrow(pathField, Priority.ALWAYS);
             setTop(pathBar);
+
+            // General-purpose function area: intentionally empty until a function
+            // is selected from the function selector at the bottom of the window.
+            functionPanel.setAlignment(Pos.CENTER_LEFT);
+            functionPanel.setPadding(new Insets(6, 8, 6, 8));
+            functionPanel.setVisible(false);
+            functionPanel.setManaged(false);
 
             TableColumn<FileEntry, String> name = new TableColumn<>("Name");
             name.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().displayName()));
@@ -412,10 +440,30 @@ public class CsCommanderApp extends Application {
                 row.setContextMenu(menu);
                 return row;
             });
-            setCenter(table);
+            VBox centerContent = new VBox(0, functionPanel, table);
+            VBox.setVgrow(table, Priority.ALWAYS);
+            setCenter(centerContent);
             pathField.setOnAction(e -> navigate(Path.of(pathField.getText())));
             setOnMousePressed(e -> activate());
             refresh();
+        }
+
+        void showFunctionPanel(String function) {
+            functionPanel.getChildren().clear();
+            if (function == null || function.isBlank() || "Keine".equals(function)) {
+                functionPanel.setVisible(false);
+                functionPanel.setManaged(false);
+                return;
+            }
+            functionPanel.setVisible(true);
+            functionPanel.setManaged(true);
+            if ("FTP / SFTP".equals(function)) {
+                Label title = new Label("FTP / FTPS / SFTP");
+                Button open = new Button("Verbindung verwalten…");
+                open.setOnAction(e -> openRemoteBrowser(getScene().getWindow() instanceof Stage
+                        ? (Stage) getScene().getWindow() : null));
+                functionPanel.getChildren().addAll(title, open);
+            }
         }
 
         void activate() { activePane = this; setStatus("Active: " + currentDirectory); }
