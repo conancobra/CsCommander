@@ -352,7 +352,7 @@ public class CsCommanderApp extends Application {
                 for (FileEntry item : selected) {
                     if (item.directory()) {
                         transferTotalBytes += downloading
-                                ? remotePane.remoteConnection.remoteDirectorySize(item.remotePath())
+                                ? connection.remoteDirectorySize(item.remotePath())
                                 : directorySize(item);
                     }
                 }
@@ -364,7 +364,7 @@ public class CsCommanderApp extends Application {
                 for (FileEntry item : selected) {
                     if (isCancelled()) break;
                     long itemSize = item.directory()
-                            ? (downloading ? remotePane.remoteConnection.remoteDirectorySize(item.remotePath())
+                            ? (downloading ? connection.remoteDirectorySize(item.remotePath())
                                             : directorySize(item))
                             : item.size();
                     updateMessage(item.name());
@@ -378,25 +378,25 @@ public class CsCommanderApp extends Application {
                     if (source.remoteMode) {
                         Path destination = localPane.currentDirectory.resolve(name);
                         if (item.directory()) {
-                            remotePane.remoteConnection.downloadDirectory(item.remotePath(), destination,
+                            connection.downloadDirectory(item.remotePath(), destination,
                                     bytes -> reportDownloadProgress(bytes, itemSize, baseBytes,
                                             totalForProgress, transferStarted, currentFileProgress,
                                             overallProgress, speedLabel));
-                            if (move) remotePane.remoteConnection.deleteRecursively(
+                            if (move) connection.deleteRecursively(
                                     new RemoteEntry(item.name(), item.remotePath(), true, 0, 0));
                         } else {
-                            remotePane.remoteConnection.download(item.remotePath(), destination,
+                            connection.download(item.remotePath(), destination,
                                     bytes -> reportDownloadProgress(bytes, itemSize, baseBytes,
                                             totalForProgress, transferStarted, currentFileProgress,
                                             overallProgress, speedLabel));
-                            if (move) remotePane.remoteConnection.delete(
+                            if (move) connection.delete(
                                     new RemoteEntry(item.name(), item.remotePath(), false, item.size(), 0));
                         }
                     } else {
                         String destination = remotePane.remoteDirectory +
                                 (remotePane.remoteDirectory.endsWith("/") ? "" : "/") + name;
-                        if (item.directory()) remotePane.remoteConnection.uploadDirectory(item.path(), destination);
-                        else remotePane.remoteConnection.upload(item.path(), destination);
+                        if (item.directory()) connection.uploadDirectory(item.path(), destination);
+                        else connection.upload(item.path(), destination);
                         if (move) deleteTree(item.path());
                     }
                     completed++;
