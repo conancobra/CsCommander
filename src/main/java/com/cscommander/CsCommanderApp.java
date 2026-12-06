@@ -318,7 +318,9 @@ public class CsCommanderApp extends Application {
         VBox transferContent = new VBox(10, transferMessage, transferProgress);
         transferContent.setPadding(new Insets(12));
         transferDialog.getDialogPane().setContent(transferContent);
-        transferDialog.getDialogPane().getButtonTypes().clear();
+        transferDialog.getDialogPane().getButtonTypes().setAll(ButtonType.CLOSE);
+        javafx.scene.Node closeButton = transferDialog.getDialogPane().lookupButton(ButtonType.CLOSE);
+        closeButton.setDisable(true);
         transferDialog.show();
 
         Task<Void> task = new Task<>() {
@@ -355,11 +357,13 @@ public class CsCommanderApp extends Application {
         transferMessage.textProperty().bind(task.messageProperty());
         transferProgress.progressProperty().bind(task.progressProperty());
         task.setOnSucceeded(e -> {
+            closeButton.setDisable(false);
             transferDialog.close();
             source.refresh(); target.refresh();
             setStatus((move ? "Moved " : "Copied ") + selected.size() + " item(s) between local and FTP");
         });
         task.setOnFailed(e -> {
+            closeButton.setDisable(false);
             transferDialog.close();
             error("FTP transfer failed", new IOException(
                     String.valueOf(task.getException() == null ? "Unknown error" : task.getException().getMessage())));
