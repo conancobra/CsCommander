@@ -827,7 +827,6 @@ public class CsCommanderApp extends Application {
             table.setItems(filteredEntries);
             table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
             table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-            table.getSelectionModel().setSelectionMode(SelectionMode.SINGLE);
             table.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
                 if (e.getCode() == KeyCode.SPACE) {
                     toggleMarkedFocused();
@@ -1150,8 +1149,9 @@ public class CsCommanderApp extends Application {
             if (!remoteMode && !markedPaths.isEmpty()) {
                 return entries.stream().filter(item -> !item.remote() && markedPaths.contains(item.path())).toList();
             }
+            List<FileEntry> selected = new ArrayList<>(table.getSelectionModel().getSelectedItems());
+            if (!selected.isEmpty()) return List.copyOf(selected);
             FileEntry focused = table.getFocusModel().getFocusedItem();
-            if (focused == null) focused = table.getSelectionModel().getSelectedItem();
             return focused == null ? List.of() : List.of(focused);
         }
 
