@@ -200,7 +200,7 @@ public class CsCommanderApp extends Application {
     private HBox buildFunctionSelector() {
         Label label = new Label("Funktionen:");
         ComboBox<String> selector = new ComboBox<>(FXCollections.observableArrayList(
-                "Keine", "FTP / SFTP", "Vergleichen / Synchronisieren"));
+                "Keine", "FTP / SFTP", "Vergleichen / Synchronisieren", "Dateien nach Inhalt vergleichen"));
         functionSelector = selector;
         selector.setValue("Keine");
         selector.setOnAction(e -> {
@@ -863,6 +863,186 @@ public class CsCommanderApp extends Application {
         setStatus("Vergleiche linkes und rechtes Verzeichnis einschließlich Unterordnern …");
     }
 
+    private void compareFilesByContent() {
+        if (leftPane.remoteMode || rightPane.remoteMode) {
+            error("Inhaltsvergleich", new IOException("Der Pilot unterstützt zunächst nur lokale Ordner."));
+            return;
+        }
+
+        Path leftRoot = leftPane.currentDirectory;
+        Path rightRoot = rightPane.currentDirectory;
+
+        Task<List<String[]>> task = new Task<>() {
+            @Override
+            protected List<String[]> call() throws Exception {
+                Map<String, SyncFile> leftFiles = collectLocalFiles(leftRoot);
+                Map<String, SyncFile> rightFiles = collectLocalFiles(rightRoot);
+                Set<String> all = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                all.addAll(leftFiles.keySet());
+                all.addAll(rightFiles.keySet());
+
+                List<String[]> result = new ArrayList<>();
+                for (String relative : all) {
+                    SyncFile l = leftFiles.get(relative);
+                    SyncFile r = rightFiles.get(relative);
+
+                    if (l == null) {
+                        result.add(new String[]{relative, "Nur rechts"});
+                    } else if (r == null) {
+                        result.add(new String[]{relative, "Nur links"});
+                    } else if (l.directory || r.directory) {
+                        continue;
+                    } else if (Files.mismatch(l.path, r.path) == -1L) {
+                        result.add(new String[]{relative, "Identisch"});
+                    } else {
+                        result.add(new String[]{relative, "Unterschiedlicher Inhalt"});
+                    }
+                }
+                return result;
+            }
+        };
+
+        task.setOnSucceeded(e -> {
+            List<String[]> rows = task.getValue();
+            TableView<String[]> table = new TableView<>();
+            TableColumn<String[], String> pathColumn = new TableColumn<>("Relativer Pfad");
+            pathColumn.setCellValueFactory(data ->
+                    new javafx.beans.property.SimpleStringProperty(data.getValue()[0]));
+            pathColumn.setPrefWidth(420);
+
+            TableColumn<String[], String> resultColumn = new TableColumn<>("Ergebnis");
+            resultColumn.setCellValueFactory(data ->
+                    new javafx.beans.property.SimpleStringProperty(data.getValue()[1]));
+            resultColumn.setPrefWidth(190);
+
+            table.getColumns().addAll(pathColumn, resultColumn);
+            table.getItems().setAll(rows);
+            table.setOnMouseClicked(event -> {
+                if (event.getClickCount() == 2) {
+                    String[] selected = table.getSelectionModel().getSelectedItem();
+                    if (selected != null && "Unterschiedlicher Inhalt".equals(selected[1])) {
+                        showContentDifference(leftRoot.resolve(selected[0]),
+                                rightRoot.resolve(selected[0]));
+                    }
+                }
+            });
+            table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+
+            long identical = rows.stream().filter(r -> "Identisch".equals(r[1])).count();
+            long different = rows.stream().filter(r -> "Unterschiedlicher Inhalt".equals(r[1])).count();
+            long leftOnly = rows.stream().filter(r -> "Nur links".equals(r[1])).count();
+            long rightOnly = rows.stream().filter(r -> "Nur rechts".equals(r[1])).count();
+
+            Dialog<Void> dialog = new Dialog<>();
+            dialog.setTitle("Dateien nach Inhalt vergleichen");
+            dialog.setHeaderText("Links: " + leftRoot + "\nRechts: " + rightRoot);
+            dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+            Label summary = new Label("Identisch: " + identical
+                    + " | Unterschiedlich: " + different
+                    + " | Nur links: " + leftOnly
+                    + " | Nur rechts: " + rightOnly);
+            VBox content = new VBox(10, summary, table);
+            content.setPrefSize(680, 420);
+            dialog.getDialogPane().setContent(content);
+            dialog.showAndWait();
+            setStatus("Inhaltsvergleich abgeschlossen: " + rows.size() + " Einträge");
+        });
+
+        task.setOnFailed(e -> error("Inhaltsvergleich fehlgeschlagen",
+                new IOException(String.valueOf(task.getException() == null
+                        ? "Unbekannter Fehler" : task.getException().getMessage()))));
+
+        Thread worker = new Thread(task, "file-content-compare");
+        worker.setDaemon(true);
+        worker.start();
+        setStatus("Vergleiche Dateiinhalte byteweise …");
+    }
+    private void showContentDifference(Path leftFile, Path rightFile) {
+        try {
+            if (Files.size(leftFile) > 5_000_000L || Files.size(rightFile) > 5_000_000L) {
+                error("Dateivergleich", new IOException("Dateien über 5 MB werden momentan nicht in der Detailansicht unterstützt."));
+                return;
+            }
+
+            String leftContent = Files.readString(leftFile, java.nio.charset.StandardCharsets.UTF_8);
+            String rightContent = Files.readString(rightFile, java.nio.charset.StandardCharsets.UTF_8);
+
+            if (leftContent.indexOf('\0') >= 0 || rightContent.indexOf('\0') >= 0) {
+                error("Dateivergleich", new IOException("Mindestens eine Datei scheint eine Binärdatei zu sein. Eine Textansicht ist nicht möglich."));
+                return;
+            }
+
+            List<String> leftLines = Arrays.asList(leftContent.split("\\R", -1));
+            List<String> rightLines = Arrays.asList(rightContent.split("\\R", -1));
+            Set<Integer> differentLines = new HashSet<>();
+
+            int maxLines = Math.max(leftLines.size(), rightLines.size());
+            for (int i = 0; i < maxLines; i++) {
+                String leftLine = i < leftLines.size() ? leftLines.get(i) : null;
+                String rightLine = i < rightLines.size() ? rightLines.get(i) : null;
+                if (!Objects.equals(leftLine, rightLine)) {
+                    differentLines.add(i);
+                }
+            }
+
+            ListView<String> leftView = new ListView<>(FXCollections.observableArrayList(leftLines));
+            ListView<String> rightView = new ListView<>(FXCollections.observableArrayList(rightLines));
+
+            leftView.setCellFactory(view -> new ListCell<>() {
+                @Override
+                protected void updateItem(String item, boolean empty) {
+                    super.updateItem(item, empty);
+                    if (empty || item == null) {
+                        setText(null);
+                        setStyle("");
+                    } else {
+                        setText(String.format("%5d  %s", getIndex() + 1, item));
+                        setStyle(differentLines.contains(getIndex())
+                                ? "-fx-control-inner-background: #ffd6d6; -fx-text-fill: #900000;"
+                                : "");
+                    }
+                }
+            });
+
+            rightView.setCellFactory(view -> new ListCell<>() {
+                @Override
+                protected void updateItem(String item, boolean empty) {
+                    super.updateItem(item, empty);
+                    if (empty || item == null) {
+                        setText(null);
+                        setStyle("");
+                    } else {
+                        setText(String.format("%5d  %s", getIndex() + 1, item));
+                        setStyle(differentLines.contains(getIndex())
+                                ? "-fx-control-inner-background: #ffd6d6; -fx-text-fill: #900000;"
+                                : "");
+                    }
+                }
+            });
+
+            leftView.setPrefWidth(530);
+            rightView.setPrefWidth(530);
+
+            VBox leftBox = new VBox(5, new Label("Links: " + leftFile), leftView);
+            VBox rightBox = new VBox(5, new Label("Rechts: " + rightFile), rightView);
+            HBox comparison = new HBox(10, leftBox, rightBox);
+            HBox.setHgrow(leftBox, Priority.ALWAYS);
+            HBox.setHgrow(rightBox, Priority.ALWAYS);
+            VBox.setVgrow(leftView, Priority.ALWAYS);
+            VBox.setVgrow(rightView, Priority.ALWAYS);
+
+            Dialog<Void> dialog = new Dialog<>();
+            dialog.setTitle("Dateiunterschiede");
+            dialog.setHeaderText(differentLines.size() + " unterschiedliche Zeilen – rot markiert");
+            dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+            dialog.getDialogPane().setContent(comparison);
+            dialog.getDialogPane().setPrefSize(1100, 650);
+            dialog.showAndWait();
+
+        } catch (IOException ex) {
+            error("Dateien können nicht angezeigt werden", ex);
+        }
+    }
     private Map<String, SyncFile> collectLocalFiles(Path root) throws IOException {
         Map<String, SyncFile> result = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         try (var walk = Files.walk(root)) {
@@ -1532,6 +1712,12 @@ public class CsCommanderApp extends Application {
                 Label hint = new Label("Vergleicht beide Fenster inklusive Unterordner");
                 compare.setOnAction(e -> compareAndSync());
                 functionPanel.getChildren().addAll(compare, hint);
+            }
+            if ("Dateien nach Inhalt vergleichen".equals(function)) {
+                Button compareContent = new Button("Dateien nach Inhalt vergleichen…");
+                Label hint = new Label("Vergleicht Dateien byteweise zwischen beiden Fenstern");
+                compareContent.setOnAction(e -> compareFilesByContent());
+                functionPanel.getChildren().addAll(compareContent, hint);
             }
             if ("FTP / SFTP".equals(function)) {
                 // FTP controls stay on the pane assigned to FTP, even when the
