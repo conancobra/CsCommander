@@ -827,7 +827,7 @@ public class CsCommanderApp extends Application {
 
             table.getColumns().addAll(name, size, modified);
             name.setComparator(String.CASE_INSENSITIVE_ORDER);
-            size.setComparator((a, b) -> Long.compare(parseHumanSize(a), parseHumanSize(b)));
+            size.setComparator((a, b) -> Long.compare(CsCommanderApp.parseHumanSize(a), CsCommanderApp.parseHumanSize(b)));
             modified.setComparator(String.CASE_INSENSITIVE_ORDER);
             sortedEntries.comparatorProperty().bind(table.comparatorProperty());
             table.setItems(sortedEntries);
