@@ -43,6 +43,7 @@ public class CsCommanderApp extends Application {
     private FilePane rightPane;
     private FilePane activePane;
     private FilePane ftpPane;
+    private FilePane lastFtpPane;
     private String selectedFunction = "Keine";
     private ComboBox<String> functionSelector;
     private Label status;
@@ -229,7 +230,11 @@ public class CsCommanderApp extends Application {
     }
 
     private void handleShortcut(KeyEvent event) {
-        if (event.getCode() == KeyCode.F5) { copySelected(); event.consume(); }
+        if (event.isControlDown() && event.getCode() == KeyCode.F) {
+            reconnectLastFtpConnection();
+            event.consume();
+        }
+        else if (event.getCode() == KeyCode.F5) { copySelected(); event.consume(); }
         else if (event.getCode() == KeyCode.F6) { moveSelected(); event.consume(); }
         else if (event.getCode() == KeyCode.F7) { createFolder(); event.consume(); }
         else if (event.getCode() == KeyCode.F8 || event.getCode() == KeyCode.DELETE) { deleteSelected(); event.consume(); }
@@ -241,6 +246,69 @@ public class CsCommanderApp extends Application {
             activePane.focusList();
             event.consume();
         }
+    }
+
+    private void reconnectLastFtpConnection() {
+        Preferences last = Preferences.userNodeForPackage(CsCommanderApp.class).node("last-ftp-connection");
+        String host = last.get("host", "");
+        if (host.isBlank()) {
+            setStatus("Keine vorherige FTP-Verbindung gespeichert.");
+            return;
+        }
+
+        ConnectionSettings settings;
+        try {
+            settings = new ConnectionSettings(
+                    Protocol.valueOf(last.get("protocol", "FTP")),
+                    host,
+                    Integer.parseInt(last.get("port", "21")),
+                    last.get("username", ""),
+                    last.get("password", ""),
+                    last.get("directory", "/"));
+        } catch (RuntimeException ex) {
+            setStatus("Die letzte FTP-Verbindung ist ungültig gespeichert.");
+            return;
+        }
+
+        FilePane pane = lastFtpPane != null ? lastFtpPane
+                : ("right".equals(last.get("pane", "left")) ? rightPane : leftPane);
+        if (pane.remoteConnection != null) {
+            pane.remoteConnection.close();
+            pane.remoteConnection = null;
+        }
+        pane.remoteMode = false;
+        ftpPane = pane;
+        lastFtpPane = pane;
+        activePane = pane;
+        selectedFunction = "FTP / SFTP";
+        if (functionSelector != null) functionSelector.setValue(selectedFunction);
+        pane.activate();
+        setStatus("Verbinde erneut mit " + settings.host() + " …");
+
+        Task<RemoteConnectionService> task = new Task<>() {
+            @Override protected RemoteConnectionService call() throws Exception {
+                return new RemoteConnectionService(settings);
+            }
+        };
+        task.setOnSucceeded(e -> {
+            pane.remoteConnection = task.getValue();
+            pane.remoteMode = true;
+            ftpPane = pane;
+            lastFtpPane = pane;
+            pane.remoteDirectory = pane.remoteConnection.currentDirectory();
+            pane.activate();
+            pane.refresh();
+            setStatus("Wieder verbunden: " + settings.host());
+        });
+        task.setOnFailed(e -> {
+            pane.remoteConnection = null;
+            pane.remoteMode = false;
+            setStatus("FTP-Verbindung fehlgeschlagen: "
+                    + (task.getException() == null ? "Unbekannter Fehler" : task.getException().getMessage()));
+        });
+        Thread worker = new Thread(task, "ftp-reconnect");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     private void copySelected() { transfer(false); }
@@ -1089,7 +1157,18 @@ public class CsCommanderApp extends Application {
                     if (remoteConnection != null) remoteConnection.close();
                     remoteConnection = task.getValue();
                     remoteMode = true;
-                    ftpPane = this;                    remoteDirectory = remoteConnection.currentDirectory();
+                    ftpPane = this;
+                    lastFtpPane = this;
+                    remoteDirectory = remoteConnection.currentDirectory();
+                    Preferences last = Preferences.userNodeForPackage(CsCommanderApp.class).node("last-ftp-connection");
+                    last.put("protocol", settings.protocol().name());
+                    last.put("host", settings.host());
+                    last.put("port", Integer.toString(settings.port()));
+                    last.put("username", settings.username());
+                    last.put("password", settings.password());
+                    last.put("directory", settings.initialDirectory());
+                    last.put("pane", this == rightPane ? "right" : "left");
+                    try { last.flush(); } catch (java.util.prefs.BackingStoreException ignored) { }
                     connectionLabel.setText("Verbunden: " + settings.host());
                     refresh();
                 });
