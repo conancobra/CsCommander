@@ -333,7 +333,7 @@ public class CsCommanderApp extends Application {
         Label currentSizeLabel = new Label("Dateigröße: —");
         ProgressBar currentFileProgress = new ProgressBar(-1);
         currentFileProgress.setPrefWidth(390);
-        Label overallLabel = new Label("Gesamt: 0 von " + selected.size() + " Dateien");
+        Label overallLabel = new Label("Gesamt: 0 von " + selected.size() + " Einträgen");
         Label totalSizeLabel = new Label("Gesamtgröße: wird ermittelt…");
         Label speedLabel = new Label("Geschwindigkeit: —");
         ProgressBar overallProgress = new ProgressBar(0);
@@ -407,7 +407,7 @@ public class CsCommanderApp extends Application {
                         currentFileProgress.setProgress(1);
                         overallProgress.setProgress(Math.min(1.0, (double) bytesDone / Math.max(1L, totalForProgress)));
                         overallLabel.setText("Gesamt: " + done + " von " + selected.size() + " Einträgen");
-                        totalSizeLabel.setText("Übertragen: " + humanSize(bytesDone) + " von " + humanSize(totalBytes));
+                        totalSizeLabel.setText("Übertragen: " + humanSize(bytesDone) + " von " + humanSize(totalForProgress));
                     });
                     updateProgress(completedBytes, Math.max(1, transferTotalBytes));
                     long elapsedNanos = Math.max(1L, System.nanoTime() - transferStarted);
