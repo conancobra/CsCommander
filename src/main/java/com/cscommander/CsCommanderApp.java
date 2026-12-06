@@ -40,6 +40,7 @@ public class CsCommanderApp extends Application {
     private FilePane leftPane;
     private FilePane rightPane;
     private FilePane activePane;
+    private FilePane ftpPane;
     private String selectedFunction = "Keine";
     private Label status;
     private final DateTimeFormatter dateFormat =
@@ -174,13 +175,29 @@ public class CsCommanderApp extends Application {
         selector.setValue("Keine");
         selector.setOnAction(e -> {
             selectedFunction = selector.getValue() == null ? "Keine" : selector.getValue();
-            activePane.showFunctionPanel(selectedFunction);
+            updateFunctionPanels();
         });
         HBox bar = new HBox(8, label, selector);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.setPadding(new Insets(5, 10, 5, 10));
         bar.getStyleClass().add("toolbar");
         return bar;
+    }
+
+    private void updateFunctionPanels() {
+        if (leftPane == null || rightPane == null || activePane == null) return;
+        if ("FTP / SFTP".equals(selectedFunction)) {
+            if (ftpPane != null) {
+                leftPane.showFunctionPanel(ftpPane == leftPane ? selectedFunction : "Keine");
+                rightPane.showFunctionPanel(ftpPane == rightPane ? selectedFunction : "Keine");
+            } else {
+                leftPane.showFunctionPanel(leftPane == activePane ? selectedFunction : "Keine");
+                rightPane.showFunctionPanel(rightPane == activePane ? selectedFunction : "Keine");
+            }
+        } else {
+            leftPane.showFunctionPanel(leftPane == activePane ? selectedFunction : "Keine");
+            rightPane.showFunctionPanel(rightPane == activePane ? selectedFunction : "Keine");
+        }
     }
 
     private HBox buildStatusBar() {
@@ -919,6 +936,7 @@ public class CsCommanderApp extends Application {
                     if (remoteConnection != null) remoteConnection.close();
                     remoteConnection = task.getValue();
                     remoteMode = true;
+                    ftpPane = this;
                     remoteDirectory = remoteConnection.currentDirectory();
                     connectionLabel.setText("Verbunden: " + settings.host());
                     refresh();
@@ -948,9 +966,10 @@ public class CsCommanderApp extends Application {
                 functionPanel.getChildren().addAll(compare, hint);
             }
             if ("FTP / SFTP".equals(function)) {
-                // Keep FTP controls attached to the pane that is actually connected.
-                // Selecting files in the local pane must not move/copy the FTP toolbar there.
-                if (!remoteMode || remoteConnection == null) {
+                // FTP controls stay on the pane assigned to FTP, even when the
+                // user activates or selects files in the other (local) pane.
+                if ((ftpPane != null && ftpPane != this)
+                        || (ftpPane == null && activePane != this)) {
                     functionPanel.getChildren().clear();
                     functionPanel.setVisible(false);
                     functionPanel.setManaged(false);
@@ -970,8 +989,10 @@ public class CsCommanderApp extends Application {
                     if (remoteConnection != null) remoteConnection.close();
                     remoteConnection = null;
                     remoteMode = false;
+                    ftpPane = this;
                     connectionLabel.setText("Nicht verbunden");
                     refresh();
+                    showFunctionPanel("FTP / SFTP");
                 });
                 deleteProfile.setOnAction(e -> {
                     String name = profiles.getValue();
@@ -997,7 +1018,7 @@ public class CsCommanderApp extends Application {
 
         void activate() {
             activePane = this;
-            showFunctionPanel(selectedFunction);
+            updateFunctionPanels();
             setStatus("Active: " + (remoteMode ? remoteDirectory : currentDirectory));
         }
         void focusList() { table.requestFocus(); }
