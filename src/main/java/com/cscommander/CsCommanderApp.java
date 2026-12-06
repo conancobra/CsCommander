@@ -1426,7 +1426,7 @@ public class CsCommanderApp extends Application {
                 return;
             }
             DriveEntry matchingDrive = driveSelector.getItems().stream()
-                    .filter(drive -> currentDirectory.startsWith(drive.root()))
+                    .filter(drive -> drive.root() != null && currentDirectory.startsWith(drive.root()))
                     .max(Comparator.comparingInt(drive -> drive.root().getNameCount()))
                     .orElse(null);
             driveSelector.setValue(matchingDrive);
