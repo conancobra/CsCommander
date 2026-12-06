@@ -70,7 +70,7 @@ public final class RemoteConnectionService implements AutoCloseable {
         ftp.connect(settings.host(), settings.port());
         if (!ftp.login(settings.username(), settings.password())) {
             String reply = ftp.getReplyString();
-            disconnect();
+            close();
             throw new IOException("Login failed: " + reply);
         }
         ftp.enterLocalPassiveMode();
@@ -82,7 +82,7 @@ public final class RemoteConnectionService implements AutoCloseable {
         }
         if (!FTPReplyUtil.isPositiveCompletion(ftp.getReplyCode())) {
             String reply = ftp.getReplyString();
-            disconnect();
+            close();
             throw new IOException("Server rejected connection: " + reply);
         }
     }
