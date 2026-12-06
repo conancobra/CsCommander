@@ -983,7 +983,14 @@ public class CsCommanderApp extends Application {
                         if (!System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
                             throw new UnsupportedOperationException("Windows-Shell-Orte sind nur unter Windows verfügbar.");
                         }
-                        String shellPath = selectedDrive.shellItem().getAbsolutePath();
+                        // getAbsolutePath() resolves virtual ShellFolder objects to the
+                        // user profile (often Documents). getPath() preserves the Shell
+                        // parsing name, which Explorer can resolve for This PC, Network
+                        // and MTP devices.
+                        String shellPath = selectedDrive.shellItem().getPath();
+                        if (shellPath == null || shellPath.isBlank()) {
+                            throw new IOException("Windows hat keinen Shell-Pfad für diesen Eintrag geliefert.");
+                        }
                         new ProcessBuilder("explorer.exe", shellPath).start();
                     } catch (Exception ex) {
                         error("Windows-Shell-Ort kann nicht geöffnet werden", ex);
