@@ -39,9 +39,9 @@ public final class RemoteConnectionService implements AutoCloseable {
     public record RemoteEntry(String name, String path, boolean directory, long size, long modifiedMillis) {}
 
     private final Protocol protocol;
-    private FTPClient ftp;
-    private SSHClient ssh;
-    private SFTPClient sftp;
+    private volatile FTPClient ftp;
+    private volatile SSHClient ssh;
+    private volatile SFTPClient sftp;
     private String currentDirectory = "/";
 
     public RemoteConnectionService(ConnectionSettings settings) throws IOException {
@@ -221,6 +221,16 @@ public final class RemoteConnectionService implements AutoCloseable {
         }
     }
 
+    /** Returns the total byte size of a remote file tree. */
+    public synchronized long remoteDirectorySize(String remoteDirectory) throws IOException {
+        ensureConnected();
+        long total = 0L;
+        for (RemoteEntry child : list(remoteDirectory)) {
+            total += child.directory() ? remoteDirectorySize(child.path()) : child.size();
+        }
+        return total;
+    }
+
     /** Recursively downloads a remote directory, preserving its directory structure. */
     public synchronized void downloadDirectory(String remoteDirectory, Path localDirectory) throws IOException {
         ensureConnected();
@@ -257,7 +267,7 @@ public final class RemoteConnectionService implements AutoCloseable {
         return parent.endsWith("/") ? parent + child : parent + "/" + child;
     }
 
-    @Override public synchronized void close() {
+    @Override public void close() {
         try { if (sftp != null) sftp.close(); } catch (IOException ignored) { }
         try { if (ssh != null) ssh.disconnect(); } catch (IOException ignored) { }
         try { if (ftp != null && ftp.isConnected()) ftp.disconnect(); } catch (IOException ignored) { }
