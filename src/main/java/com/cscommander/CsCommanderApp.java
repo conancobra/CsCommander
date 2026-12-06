@@ -36,6 +36,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.prefs.Preferences;
 import java.util.stream.Collectors;
+import javax.swing.file.FileSystemView;
 
 /** First working CsCommander milestone: independent dual-pane local file browsing. */
 public class CsCommanderApp extends Application {
@@ -949,6 +950,7 @@ public class CsCommanderApp extends Application {
         private boolean remoteMode;
         private String remoteDirectory = "/";
         private final TextField pathField = new TextField();
+        private final ComboBox<DriveEntry> driveSelector = new ComboBox<>();
         private final TableView<FileEntry> table = new TableView<>();
         private final HBox functionPanel = new HBox(8);
         private final ObservableList<FileEntry> entries = FXCollections.observableArrayList();
@@ -964,8 +966,17 @@ public class CsCommanderApp extends Application {
             currentDirectory = start;
             getStyleClass().add("file-pane");
 
-            Label paneTitle = new Label("FILE PANEL");
-            paneTitle.getStyleClass().add("pane-title");
+            driveSelector.setPromptText("Laufwerk");
+            driveSelector.setPrefWidth(190);
+            driveSelector.setMinWidth(130);
+            refreshDriveList();
+            driveSelector.setOnAction(e -> {
+                DriveEntry selectedDrive = driveSelector.getValue();
+                if (!remoteMode && selectedDrive != null
+                        && !currentDirectory.startsWith(selectedDrive.root())) {
+                    navigate(selectedDrive.root());
+                }
+            });
             Button up = new Button("↑");
             up.setTooltip(new Tooltip("Parent directory (Backspace)"));
             up.setOnAction(e -> goParent());
@@ -983,7 +994,7 @@ public class CsCommanderApp extends Application {
                         item.isParent() || query.isEmpty() || item.displayName().toLowerCase(Locale.ROOT).contains(query));
             });
 
-            HBox pathBar = new HBox(6, paneTitle, pathField, up, browse, reload, filterField);
+            HBox pathBar = new HBox(6, driveSelector, pathField, up, browse, reload, filterField);
             pathBar.setAlignment(Pos.CENTER_LEFT);
             pathBar.setPadding(new Insets(8));
             HBox.setHgrow(pathField, Priority.ALWAYS);
@@ -1313,6 +1324,7 @@ public class CsCommanderApp extends Application {
                     }
                     remoteDirectory = remoteConnection.currentDirectory();
                     pathField.setText(remoteDirectory);
+                    driveSelector.setDisable(true);
                     restoreParentFocusIfNeeded();
                     setStatus("FTP: " + remoteDirectory + " — " + entries.size() + " item(s)");
                 });
@@ -1340,8 +1352,38 @@ public class CsCommanderApp extends Application {
                     } catch (IOException ignored) { }
                 }
                 pathField.setText(currentDirectory.toString());
+                driveSelector.setDisable(false);
+                updateDriveSelection();
                 restoreParentFocusIfNeeded();
             } catch (IOException ex) { error("Cannot read directory", ex); }
+        }
+
+        private void refreshDriveList() {
+            List<DriveEntry> drives = new ArrayList<>();
+            FileSystemView fileSystemView = FileSystemView.getFileSystemView();
+            for (java.io.File root : java.io.File.listRoots()) {
+                Path rootPath = root.toPath().toAbsolutePath().normalize();
+                String displayName = fileSystemView.getSystemDisplayName(root);
+                String label = rootPath + (displayName == null || displayName.isBlank()
+                        ? "" : " — " + displayName);
+                drives.add(new DriveEntry(rootPath, label));
+            }
+            drives.sort(Comparator.comparing(drive -> drive.root().toString(),
+                    String.CASE_INSENSITIVE_ORDER));
+            driveSelector.setItems(FXCollections.observableArrayList(drives));
+            updateDriveSelection();
+        }
+
+        private void updateDriveSelection() {
+            if (remoteMode || currentDirectory == null) {
+                driveSelector.getSelectionModel().clearSelection();
+                return;
+            }
+            DriveEntry matchingDrive = driveSelector.getItems().stream()
+                    .filter(drive -> currentDirectory.startsWith(drive.root()))
+                    .max(Comparator.comparingInt(drive -> drive.root().getNameCount()))
+                    .orElse(null);
+            driveSelector.setValue(matchingDrive);
         }
 
         private void restoreParentFocusIfNeeded() {
@@ -1505,6 +1547,10 @@ public class CsCommanderApp extends Application {
                 alert.showAndWait();
             } catch (IOException ex) { error("Properties unavailable", ex); }
         }
+    }
+
+    private record DriveEntry(Path root, String label) {
+        @Override public String toString() { return label; }
     }
 
     private record FileEntry(Path path, String remotePath, String name,
