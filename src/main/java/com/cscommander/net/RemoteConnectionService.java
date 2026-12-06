@@ -170,8 +170,12 @@ public final class RemoteConnectionService implements AutoCloseable {
     }
 
     public synchronized void createDirectory(String name) throws IOException {
+        createDirectory(currentDirectory, name);
+    }
+
+    public synchronized void createDirectory(String parent, String name) throws IOException {
         ensureConnected();
-        String path = join(currentDirectory, name);
+        String path = join(parent, name);
         if (protocol == Protocol.SFTP) sftp.mkdir(path);
         else if (!ftp.makeDirectory(path)) throw new IOException("Could not create folder: " + ftp.getReplyString());
     }
@@ -187,9 +191,50 @@ public final class RemoteConnectionService implements AutoCloseable {
         if (!ok) throw new IOException("Delete failed: " + ftp.getReplyString());
     }
 
+    /** Recursively removes a remote file or directory. */
+    public synchronized void deleteRecursively(RemoteEntry entry) throws IOException {
+        ensureConnected();
+        if (entry.directory()) {
+            for (RemoteEntry child : list(entry.path())) deleteRecursively(child);
+        }
+        delete(entry);
+    }
+
+    /** Recursively uploads a local directory, preserving its directory structure. */
+    public synchronized void uploadDirectory(Path localDirectory, String remoteDirectory) throws IOException {
+        ensureConnected();
+        if (!Files.isDirectory(localDirectory)) throw new IOException("Select a local folder.");
+        createRemoteDirectory(remoteDirectory);
+        try (var children = Files.list(localDirectory)) {
+            for (Path child : children.toList()) {
+                String childRemote = join(remoteDirectory, child.getFileName().toString());
+                if (Files.isDirectory(child)) uploadDirectory(child, childRemote);
+                else upload(child, childRemote);
+            }
+        }
+    }
+
+    /** Recursively downloads a remote directory, preserving its directory structure. */
+    public synchronized void downloadDirectory(String remoteDirectory, Path localDirectory) throws IOException {
+        ensureConnected();
+        Files.createDirectories(localDirectory);
+        for (RemoteEntry child : list(remoteDirectory)) {
+            Path localChild = localDirectory.resolve(child.name());
+            if (child.directory()) downloadDirectory(child.path(), localChild);
+            else download(child.path(), localChild);
+        }
+    }
+
+    private void createRemoteDirectory(String path) throws IOException {
+        if (protocol == Protocol.SFTP) sftp.mkdir(path);
+        else if (!ftp.makeDirectory(path)) throw new IOException("Could not create folder: " + ftp.getReplyString());
+    }
+
     public synchronized void rename(RemoteEntry entry, String newName) throws IOException {
         ensureConnected();
-        String target = join(currentDirectory, newName);
+        int slash = entry.path().lastIndexOf('/');
+        String parent = slash <= 0 ? "/" : entry.path().substring(0, slash);
+        String target = join(parent, newName);
         if (protocol == Protocol.SFTP) sftp.rename(entry.path(), target);
         else if (!ftp.rename(entry.path(), target)) throw new IOException("Rename failed: " + ftp.getReplyString());
     }
