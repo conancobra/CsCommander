@@ -1,0 +1,3 @@
+[tools]
+java = "27"
+maven = "3"
