@@ -34,7 +34,6 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
 import java.util.prefs.Preferences;
 import java.util.stream.Collectors;
 import javax.swing.filechooser.FileSystemView;
@@ -974,61 +973,8 @@ public class CsCommanderApp extends Application {
             driveSelector.setOnAction(e -> {
                 DriveEntry selectedDrive = driveSelector.getValue();
                 if (remoteMode || selectedDrive == null) return;
-                if (selectedDrive.root() != null) {
-                    if (!currentDirectory.startsWith(selectedDrive.root())) navigate(selectedDrive.root());
-                } else if (selectedDrive.shellItem() != null) {
-                    // Virtual Windows Shell locations (Network, MTP phones, etc.)
-                    // must be opened by Explorer, not Desktop.open(), which treats
-                    // the ShellFolder as an ordinary filesystem file.
-                    try {
-                        if (!System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
-                            throw new UnsupportedOperationException("Windows-Shell-Orte sind nur unter Windows verfügbar.");
-                        }
-                        // Network namespace entries can be opened by their Shell path.
-                        // MTP devices are children of "This PC"; Explorer often resolves
-                        // their Java ShellFolder path only to the parent. Ask the Windows
-                        // Shell COM automation to open the named device directly.
-                        // For MTP ShellFolder objects getSystemDisplayName() can
-                        // incorrectly return the parent name ("Dieser PC"). Prefer
-                        // the item's own name, which is the device model shown in the selector.
-                        String itemName = selectedDrive.shellItem().getName();
-                        if (itemName == null || itemName.isBlank()) {
-                            itemName = FileSystemView.getFileSystemView()
-                                    .getSystemDisplayName(selectedDrive.shellItem());
-                        }
-                        if (itemName == null || itemName.isBlank()) {
-                            throw new IOException("Windows hat keinen Gerätenamen geliefert.");
-                        }
-                        String escapedName = itemName.replace("'", "''");
-                        String command = "$ErrorActionPreference = 'Stop'; "
-                                + "$shell = New-Object -ComObject Shell.Application; "
-                                + "$pc = $shell.Namespace(17); "
-                                + "$item = $pc.ParseName('" + escapedName + "'); "
-                                + "if ($null -eq $item) { throw ('Gerät nicht gefunden: " + escapedName + "') }; "
-                                + "$item.InvokeVerb()";
-                        Process process = new ProcessBuilder("powershell.exe", "-NoProfile", "-STA",
-                                "-ExecutionPolicy", "Bypass", "-Command", command)
-                                .redirectErrorStream(true).start();
-                        CompletableFuture.runAsync(() -> {
-                            try {
-                                String output = new String(process.getInputStream().readAllBytes(),
-                                        java.nio.charset.StandardCharsets.UTF_8).trim();
-                                int exitCode = process.waitFor();
-                                if (exitCode != 0) {
-                                    javafx.application.Platform.runLater(() -> error(
-                                            "Windows-Shell-Ort kann nicht geöffnet werden",
-                                            new IOException(output.isBlank()
-                                                    ? "PowerShell wurde mit Exit-Code " + exitCode + " beendet."
-                                                    : output)));
-                                }
-                            } catch (Exception ex) {
-                                javafx.application.Platform.runLater(() ->
-                                        error("Windows-Shell-Ort kann nicht geöffnet werden", ex));
-                            }
-                        });
-                    } catch (Exception ex) {
-                        error("Windows-Shell-Ort kann nicht geöffnet werden", ex);
-                    }
+                if (!currentDirectory.startsWith(selectedDrive.root())) {
+                    navigate(selectedDrive.root());
                 }
             });
             Button up = new Button("↑");
@@ -1422,48 +1368,12 @@ public class CsCommanderApp extends Application {
                 String displayName = fileSystemView.getSystemDisplayName(root);
                 String label = rootPath + (displayName == null || displayName.isBlank()
                         ? "" : " — " + displayName);
-                drives.add(new DriveEntry(rootPath, null, label));
-            }
-
-            // Windows Shell namespace locations are not filesystem roots.
-            // Enumerate Desktop -> This PC / Network -> virtual devices (e.g. MTP phones).
-            try {
-                for (java.io.File desktopRoot : fileSystemView.getRoots()) {
-                    addShellLocation(drives, fileSystemView, desktopRoot, 0);
-                    for (java.io.File desktopChild : fileSystemView.getFiles(desktopRoot, true)) {
-                        String childName = fileSystemView.getSystemDisplayName(desktopChild);
-                        if (childName != null && (childName.equalsIgnoreCase("This PC")
-                                || childName.equalsIgnoreCase("Dieser PC")
-                                || childName.equalsIgnoreCase("Network")
-                                || childName.equalsIgnoreCase("Netzwerk"))) {
-                            addShellLocation(drives, fileSystemView, desktopChild, 1);
-                            for (java.io.File device : fileSystemView.getFiles(desktopChild, true)) {
-                                addShellLocation(drives, fileSystemView, device, 2);
-                            }
-                        }
-                    }
-                }
-            } catch (RuntimeException ex) {
-                // Keep ordinary drives available if Windows Shell enumeration fails.
+                drives.add(new DriveEntry(rootPath, label));
             }
 
             drives.sort(Comparator.comparing(DriveEntry::label, String.CASE_INSENSITIVE_ORDER));
             driveSelector.setItems(FXCollections.observableArrayList(drives));
             updateDriveSelection();
-        }
-
-        private void addShellLocation(List<DriveEntry> drives, FileSystemView fileSystemView,
-                                      java.io.File item, int depth) {
-            if (item == null || fileSystemView.isFileSystem(item)
-                    || !fileSystemView.isTraversable(item)) return;
-            String name = fileSystemView.getSystemDisplayName(item);
-            if (name == null || name.isBlank()) name = item.getName();
-            if (name == null || name.isBlank()) return;
-            String prefix = depth == 0 ? "Windows" : depth == 1 ? "Windows" : "Windows";
-            String label = prefix + " — " + name;
-            boolean alreadyPresent = drives.stream().anyMatch(d -> d.shellItem() != null
-                    && d.shellItem().equals(item));
-            if (!alreadyPresent) drives.add(new DriveEntry(null, item, label));
         }
 
         private void updateDriveSelection() {
@@ -1472,7 +1382,7 @@ public class CsCommanderApp extends Application {
                 return;
             }
             DriveEntry matchingDrive = driveSelector.getItems().stream()
-                    .filter(drive -> drive.root() != null && currentDirectory.startsWith(drive.root()))
+                    .filter(drive -> currentDirectory.startsWith(drive.root()))
                     .max(Comparator.comparingInt(drive -> drive.root().getNameCount()))
                     .orElse(null);
             driveSelector.setValue(matchingDrive);
@@ -1641,7 +1551,7 @@ public class CsCommanderApp extends Application {
         }
     }
 
-    private record DriveEntry(Path root, java.io.File shellItem, String label) {
+    private record DriveEntry(Path root, String label) {
         @Override public String toString() { return label; }
     }
 
