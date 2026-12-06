@@ -51,8 +51,9 @@ public class CsCommanderApp extends Application {
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
 
     @Override public void start(Stage stage) {
-        leftPane = new FilePane(homeDirectory());
-        rightPane = new FilePane(homeDirectory());
+        Preferences panePrefs = Preferences.userNodeForPackage(CsCommanderApp.class).node("directories");
+        leftPane = new FilePane(restoreDirectory(panePrefs, "left"));
+        rightPane = new FilePane(restoreDirectory(panePrefs, "right"));
         activePane = leftPane;
 
         BorderPane root = new BorderPane();
@@ -141,7 +142,12 @@ public class CsCommanderApp extends Application {
 
             windowPrefs.putBoolean("maximized", stage.isMaximized());
             saveNormalBounds.run();
-            try { windowPrefs.flush(); } catch (java.util.prefs.BackingStoreException ignored) { }
+            panePrefs.put("left", leftPane.currentDirectory.toString());
+            panePrefs.put("right", rightPane.currentDirectory.toString());
+            try {
+                windowPrefs.flush();
+                panePrefs.flush();
+            } catch (java.util.prefs.BackingStoreException ignored) { }
         });
 
         // JavaFX creates the native HWND during show(). Reapply the standard
@@ -916,6 +922,17 @@ public class CsCommanderApp extends Application {
 
     private static Path homeDirectory() {
         return Path.of(System.getProperty("user.home")).toAbsolutePath().normalize();
+    }
+
+    private static Path restoreDirectory(Preferences preferences, String pane) {
+        String saved = preferences.get(pane, "");
+        if (!saved.isBlank()) {
+            try {
+                Path path = Path.of(saved).toAbsolutePath().normalize();
+                if (Files.isDirectory(path)) return path;
+            } catch (InvalidPathException ignored) { }
+        }
+        return homeDirectory();
     }
 
     private final class FilePane extends BorderPane {
