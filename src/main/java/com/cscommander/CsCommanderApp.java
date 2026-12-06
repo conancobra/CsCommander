@@ -257,11 +257,8 @@ public class CsCommanderApp extends Application {
         FilePane source = activePane;
         FilePane target = source == leftPane ? rightPane : leftPane;
         List<FileEntry> selected = source.selectedEntries();
-        if (selected.isEmpty()) { info("Select a file first."); return; }
-        if (selected.stream().anyMatch(FileEntry::directory)) {
-            info("Folder transfer is not supported in this FTP integration yet. Select individual files.");
-            return;
-        }
+        if (selected.isEmpty()) { info("Select files or folders first."); return; }
+
         if (source.remoteMode == target.remoteMode) {
             if (source.remoteMode) {
                 info("Remote-to-remote transfer is not supported. Use one local pane as the destination.");
@@ -280,32 +277,41 @@ public class CsCommanderApp extends Application {
                     if (move) movePath(from, to); else copyPath(from, to);
                 }
                 source.refresh(); target.refresh();
-                setStatus((move ? "Moved " : "Copied ") + selected.size() + " file(s)");
+                setStatus((move ? "Moved " : "Copied ") + selected.size() + " item(s)");
             } catch (IOException ex) { error("File operation failed", ex); }
             return;
         }
+
         FilePane localPane = source.remoteMode ? target : source;
         FilePane remotePane = source.remoteMode ? source : target;
         if (remotePane.remoteConnection == null) { info("Connect the FTP pane first."); return; }
         Alert overwrite = new Alert(Alert.AlertType.CONFIRMATION,
-                "Falls eine Datei im Ziel bereits existiert, soll sie überschrieben werden?",
+                "Falls Dateien oder Ordner im Ziel bereits existieren, sollen sie überschrieben werden?",
                 ButtonType.YES, ButtonType.NO);
         overwrite.setHeaderText("FTP-Dateiübertragung");
         if (overwrite.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) return;
+
         Task<Void> task = new Task<>() {
             @Override protected Void call() throws Exception {
                 for (FileEntry item : selected) {
-                    String fileName = item.name();
+                    String name = item.name();
                     if (source.remoteMode) {
-                        Path destination = localPane.currentDirectory.resolve(fileName);
-                        remotePane.remoteConnection.download(item.remotePath(), destination);
-                        if (move) remotePane.remoteConnection.delete(
-                                new RemoteEntry(item.name(), item.remotePath(), false, item.size(), 0));
+                        Path destination = localPane.currentDirectory.resolve(name);
+                        if (item.directory()) {
+                            remotePane.remoteConnection.downloadDirectory(item.remotePath(), destination);
+                            if (move) remotePane.remoteConnection.deleteRecursively(
+                                    new RemoteEntry(item.name(), item.remotePath(), true, 0, 0));
+                        } else {
+                            remotePane.remoteConnection.download(item.remotePath(), destination);
+                            if (move) remotePane.remoteConnection.delete(
+                                    new RemoteEntry(item.name(), item.remotePath(), false, item.size(), 0));
+                        }
                     } else {
                         String destination = remotePane.remoteDirectory +
-                                (remotePane.remoteDirectory.endsWith("/") ? "" : "/") + fileName;
-                        remotePane.remoteConnection.upload(item.path(), destination);
-                        if (move) Files.delete(item.path());
+                                (remotePane.remoteDirectory.endsWith("/") ? "" : "/") + name;
+                        if (item.directory()) remotePane.remoteConnection.uploadDirectory(item.path(), destination);
+                        else remotePane.remoteConnection.upload(item.path(), destination);
+                        if (move) deleteTree(item.path());
                     }
                 }
                 return null;
@@ -313,7 +319,7 @@ public class CsCommanderApp extends Application {
         };
         task.setOnSucceeded(e -> {
             source.refresh(); target.refresh();
-            setStatus((move ? "Moved " : "Copied ") + selected.size() + " file(s) between local and FTP");
+            setStatus((move ? "Moved " : "Copied ") + selected.size() + " item(s) between local and FTP");
         });
         task.setOnFailed(e -> error("FTP transfer failed", new IOException(
                 String.valueOf(task.getException() == null ? "Unknown error" : task.getException().getMessage()))));
@@ -330,7 +336,30 @@ public class CsCommanderApp extends Application {
     }
 
     private void deleteSelected() {
-        if (activePane.remoteMode) { info("Remote delete is not yet available in the integrated pane."); return; }
+        if (activePane.remoteMode) {
+            List<FileEntry> selected = activePane.selectedEntries();
+            if (selected.isEmpty()) { info("Select a remote file or folder first."); return; }
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                    "Remote Datei/Ordner dauerhaft löschen?", ButtonType.YES, ButtonType.NO);
+            confirm.setHeaderText("FTP löschen");
+            if (confirm.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) return;
+            FilePane pane = activePane;
+            Task<Void> task = new Task<>() {
+                @Override protected Void call() throws Exception {
+                    for (FileEntry item : selected) {
+                        pane.remoteConnection.deleteRecursively(new RemoteEntry(
+                                item.name(), item.remotePath(), item.directory(), item.size(), 0));
+                    }
+                    return null;
+                }
+            };
+            task.setOnSucceeded(e -> { pane.refresh(); setStatus("Remote item(s) deleted"); });
+            task.setOnFailed(e -> error("Remote delete failed", new IOException(
+                    String.valueOf(task.getException() == null ? "Unknown error" : task.getException().getMessage()))));
+            Thread worker = new Thread(task, "ftp-delete");
+            worker.setDaemon(true); worker.start();
+            return;
+        }
         List<Path> selected = activePane.selectedPaths();
         if (selected.isEmpty()) { info("Select one or more files first."); return; }
         Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
@@ -345,16 +374,32 @@ public class CsCommanderApp extends Application {
     }
 
     private void createFolder() {
-        if (activePane.remoteMode) { info("Remote folder creation is not yet available in the integrated pane."); return; }
         TextInputDialog dialog = new TextInputDialog("New folder");
-        dialog.setHeaderText("Create folder in " + activePane.currentDirectory);
+        dialog.setHeaderText(activePane.remoteMode
+                ? "Create folder in " + activePane.remoteDirectory
+                : "Create folder in " + activePane.currentDirectory);
         dialog.setContentText("Folder name:");
         dialog.showAndWait().ifPresent(name -> {
             if (name.isBlank()) return;
-            try {
-                Files.createDirectory(activePane.currentDirectory.resolve(name.trim()));
-                activePane.refresh();
-            } catch (IOException ex) { error("Could not create folder", ex); }
+            if (activePane.remoteMode) {
+                FilePane pane = activePane;
+                Task<Void> task = new Task<>() {
+                    @Override protected Void call() throws Exception {
+                        pane.remoteConnection.createDirectory(name.trim());
+                        return null;
+                    }
+                };
+                task.setOnSucceeded(e -> pane.refresh());
+                task.setOnFailed(e -> error("Could not create remote folder", new IOException(
+                        String.valueOf(task.getException() == null ? "Unknown error" : task.getException().getMessage()))));
+                Thread worker = new Thread(task, "ftp-mkdir");
+                worker.setDaemon(true); worker.start();
+            } else {
+                try {
+                    Files.createDirectory(activePane.currentDirectory.resolve(name.trim()));
+                    activePane.refresh();
+                } catch (IOException ex) { error("Could not create folder", ex); }
+            }
         });
     }
 
@@ -793,16 +838,31 @@ public class CsCommanderApp extends Application {
 
         void renameSelected() {
             FileEntry selected = table.getSelectionModel().getSelectedItem();
-            if (selected == null || remoteMode) return;
-            TextInputDialog dialog = new TextInputDialog(selected.path().getFileName().toString());
+            if (selected == null) return;
+            TextInputDialog dialog = new TextInputDialog(selected.name());
             dialog.setHeaderText("Rename item");
             dialog.setContentText("New name:");
             dialog.showAndWait().ifPresent(name -> {
                 if (name.isBlank()) return;
-                try {
-                    Files.move(selected.path(), currentDirectory.resolve(name.trim()));
-                    refresh();
-                } catch (IOException ex) { error("Rename failed", ex); }
+                if (remoteMode) {
+                    Task<Void> task = new Task<>() {
+                        @Override protected Void call() throws Exception {
+                            remoteConnection.rename(new RemoteEntry(selected.name(), selected.remotePath(),
+                                    selected.directory(), selected.size(), 0), name.trim());
+                            return null;
+                        }
+                    };
+                    task.setOnSucceeded(e -> refresh());
+                    task.setOnFailed(e -> error("Remote rename failed", new IOException(
+                            String.valueOf(task.getException() == null ? "Unknown error" : task.getException().getMessage()))));
+                    Thread worker = new Thread(task, "ftp-rename");
+                    worker.setDaemon(true); worker.start();
+                } else {
+                    try {
+                        Files.move(selected.path(), currentDirectory.resolve(name.trim()));
+                        refresh();
+                    } catch (IOException ex) { error("Rename failed", ex); }
+                }
             });
         }
 
