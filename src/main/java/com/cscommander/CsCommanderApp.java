@@ -500,9 +500,22 @@ public class CsCommanderApp extends Application {
                 return;
             }
             syncButton.setDisable(true);
+            Dialog<Void> progressDialog = new Dialog<>();
+            progressDialog.setTitle("Synchronisierung");
+            progressDialog.setHeaderText("Dateien werden synchronisiert…");
+            Label progressMessage = new Label("Vorbereitung…");
+            ProgressBar progressBar = new ProgressBar(0);
+            progressBar.setPrefWidth(300);
+            VBox progressContent = new VBox(10, progressMessage, progressBar);
+            progressContent.setPadding(new Insets(12));
+            progressDialog.getDialogPane().setContent(progressContent);
+            progressDialog.getDialogPane().getButtonTypes().clear();
             Task<Void> syncTask = new Task<>() {
                 @Override protected Void call() throws Exception {
+                    int completed = 0;
+                    updateProgress(0, changes.size());
                     for (SyncRow row : changes) {
+                        updateMessage("Synchronisiere: " + row.path);
                         if (upload) {
                             String remotePath = remote.remoteDirectory +
                                     (remote.remoteDirectory.endsWith("/") ? "" : "/") + row.path;
@@ -515,11 +528,16 @@ public class CsCommanderApp extends Application {
                             Files.createDirectories(destination.getParent());
                             remote.remoteConnection.download(row.remote.remotePath, destination);
                         }
+                        completed++;
+                        updateProgress(completed, changes.size());
                     }
                     return null;
                 }
             };
+            progressMessage.textProperty().bind(syncTask.messageProperty());
+            progressBar.progressProperty().bind(syncTask.progressProperty());
             syncTask.setOnSucceeded(done -> {
+                progressDialog.close();
                 syncButton.setDisable(false);
                 local.refresh();
                 remote.refresh();
@@ -528,10 +546,12 @@ public class CsCommanderApp extends Application {
                 dialog.close();
             });
             syncTask.setOnFailed(done -> {
+                progressDialog.close();
                 syncButton.setDisable(false);
                 error("Synchronisierung fehlgeschlagen", new IOException(String.valueOf(
                         syncTask.getException() == null ? "Unbekannter Fehler" : syncTask.getException().getMessage())));
             });
+            progressDialog.show();
             Thread worker = new Thread(syncTask, "folder-sync");
             worker.setDaemon(true);
             worker.start();
