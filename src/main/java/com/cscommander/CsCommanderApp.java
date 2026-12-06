@@ -319,17 +319,24 @@ public class CsCommanderApp extends Application {
         if (overwrite.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) return;
 
         Dialog<Void> transferDialog = new Dialog<>();
+        transferDialog.initModality(javafx.stage.Modality.NONE);
         transferDialog.setTitle("Datentransfer");
         transferDialog.setHeaderText(move ? "Dateien werden verschoben…" : "Dateien werden übertragen…");
-        Label transferMessage = new Label("Vorbereitung…");
-        ProgressBar transferProgress = new ProgressBar(0);
-        transferProgress.setPrefWidth(300);
-        VBox transferContent = new VBox(10, transferMessage, transferProgress);
+
+        Label currentFileLabel = new Label("Aktuelle Datei: Vorbereitung…");
+        ProgressBar currentFileProgress = new ProgressBar(-1);
+        currentFileProgress.setPrefWidth(360);
+        Label overallLabel = new Label("Gesamtfortschritt: 0 von " + selected.size());
+        ProgressBar overallProgress = new ProgressBar(0);
+        overallProgress.setPrefWidth(360);
+
+        VBox transferContent = new VBox(8,
+                currentFileLabel, currentFileProgress,
+                new Separator(),
+                overallLabel, overallProgress);
         transferContent.setPadding(new Insets(12));
         transferDialog.getDialogPane().setContent(transferContent);
         transferDialog.getDialogPane().getButtonTypes().setAll(ButtonType.CLOSE);
-        javafx.scene.Node closeButton = transferDialog.getDialogPane().lookupButton(ButtonType.CLOSE);
-        closeButton.setDisable(true);
         transferDialog.show();
 
         Task<Void> task = new Task<>() {
@@ -337,7 +344,10 @@ public class CsCommanderApp extends Application {
                 int completed = 0;
                 updateProgress(0, selected.size());
                 for (FileEntry item : selected) {
-                    updateMessage("Übertrage: " + item.name());
+                    updateMessage(item.name());
+                    // The upper bar is indeterminate while the current file/folder
+                    // is being transferred; the lower bar tracks all selected items.
+                    javafx.application.Platform.runLater(() -> currentFileProgress.setProgress(-1));
                     String name = item.name();
                     if (source.remoteMode) {
                         Path destination = localPane.currentDirectory.resolve(name);
@@ -358,21 +368,27 @@ public class CsCommanderApp extends Application {
                         if (move) deleteTree(item.path());
                     }
                     completed++;
+                    int done = completed;
+                    javafx.application.Platform.runLater(() -> {
+                        currentFileProgress.setProgress(1);
+                        overallLabel.setText("Gesamtfortschritt: " + done + " von " + selected.size());
+                    });
                     updateProgress(completed, selected.size());
                 }
                 return null;
             }
         };
-        transferMessage.textProperty().bind(task.messageProperty());
-        transferProgress.progressProperty().bind(task.progressProperty());
+        task.messageProperty().addListener((obs, oldValue, newValue) ->
+                currentFileLabel.setText("Aktuelle Datei: " + newValue));
+        overallProgress.progressProperty().bind(task.progressProperty());
         task.setOnSucceeded(e -> {
-            closeButton.setDisable(false);
+            currentFileProgress.setProgress(1);
+            overallLabel.setText("Gesamtfortschritt: " + selected.size() + " von " + selected.size());
             transferDialog.close();
             source.refresh(); target.refresh();
             setStatus((move ? "Moved " : "Copied ") + selected.size() + " item(s) between local and FTP");
         });
         task.setOnFailed(e -> {
-            closeButton.setDisable(false);
             transferDialog.close();
             error("FTP transfer failed", new IOException(
                     String.valueOf(task.getException() == null ? "Unknown error" : task.getException().getMessage())));
