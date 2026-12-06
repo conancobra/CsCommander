@@ -948,6 +948,14 @@ public class CsCommanderApp extends Application {
                 functionPanel.getChildren().addAll(compare, hint);
             }
             if ("FTP / SFTP".equals(function)) {
+                // Keep FTP controls attached to the pane that is actually connected.
+                // Selecting files in the local pane must not move/copy the FTP toolbar there.
+                if (!remoteMode || remoteConnection == null) {
+                    functionPanel.getChildren().clear();
+                    functionPanel.setVisible(false);
+                    functionPanel.setManaged(false);
+                    return;
+                }
                 ComboBox<String> profiles = new ComboBox<>();
                 profiles.setPromptText("Gespeichertes Profil");
                 profiles.setPrefWidth(155);
