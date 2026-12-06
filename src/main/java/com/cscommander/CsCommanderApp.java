@@ -158,6 +158,7 @@ public class CsCommanderApp extends Application {
             leftPane = rightPane;
             rightPane = temp;
             activePane = leftPane;
+            activePane.activate();
         });
         HBox bar = new HBox(8, copy, move, mkdir, delete, pack, extract, refresh, swap);
         bar.setPadding(new Insets(10));
