@@ -22,6 +22,10 @@ CsCommander is an independent desktop file manager inspired by the observable wo
 - Hidden-file toggle
 - Live filename filter in each panel
 - ZIP creation and safe extraction (path traversal protection)
+- First remote-browser phase: FTP, explicit FTPS and SFTP connection support in a separate window
+- Remote directory listing, upload, download, create folder, rename, and delete files / empty folders
+- Remote operations run in background tasks; credentials are kept in memory only
+- SFTP server host keys are checked against the user's OpenSSH `~/.ssh/known_hosts` file
 - Keyboard shortcuts: F5 copy, F6 move, F7 new folder, F8/Delete delete, Enter open, Backspace parent, Tab switch panel
 
 ## Download and start — no separate Java installation required
@@ -57,14 +61,14 @@ To run the application directly from the source project during development:
 mvn javafx:run
 ```
 
-FTP/SFTP/SMB/WebDAV, RAR support, full-content search, editor, media player, cloud integrations, operation queues/progress and advanced customization are not yet implemented.
+SMB/WebDAV, RAR support, full-content search, editor, media player, cloud integrations, saved remote connection profiles, dual-pane F5/F6 remote transfers, transfer progress/cancellation and advanced customization are not yet implemented.
 
 ## Roadmap
 1. Phase 1 — Core dual-pane file manager (current)
 2. Phase 2 — Reliable file operations, queues, conflict policies, progress and cancellation
 3. Phase 3 — Search and archive browsing/creation/extraction (ZIP; RAR subject to library and licensing support)
 4. Phase 4 — History, bookmarks, sorting, filters, keyboard and context-menu parity
-5. Phase 5 — FTP, SFTP, SMB and WebDAV providers
+5. Phase 5 — FTP, SFTP, SMB and WebDAV providers (FTP/FTPS/SFTP first remote-browser phase added on feature branch)
 6. Phase 6 — Cloud adapters and device transfer
 7. Phase 7 — Audio/video player and playlists
 8. Phase 8 — Text editor
