@@ -247,8 +247,7 @@ public class CsCommanderApp extends Application {
 
     private void packSelected(Stage stage) {
         if (activePane.remoteMode) { info("ZIP archives can currently only be created from local files."); return; }
-        List<Path> selected = activePane.selectedPaths();
-        if (selected.isEmpty()) { info("Select files or folders to pack."); return; }
+        List<Path> selected = activePane.selectedPaths();        if (selected.isEmpty()) { info("Select files or folders to pack."); return; }
         FileChooser chooser = new FileChooser();
         chooser.setTitle("Create ZIP archive");
         chooser.setInitialFileName("archive.zip");
@@ -314,43 +313,50 @@ public class CsCommanderApp extends Application {
 
         FilePane localPane = source.remoteMode ? target : source;
         FilePane remotePane = source.remoteMode ? source : target;
-        if (remotePane.remoteConnection == null) { info("Connect the FTP pane first."); return; }
+        RemoteConnectionService connection = remotePane.remoteConnection;
+        if (connection == null) { info("Connect the FTP pane first."); return; }
         Alert overwrite = new Alert(Alert.AlertType.CONFIRMATION,
                 "Falls Dateien oder Ordner im Ziel bereits existieren, sollen sie überschrieben werden?",
                 ButtonType.YES, ButtonType.NO);
         overwrite.setHeaderText("FTP-Dateiübertragung");
         if (overwrite.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) return;
 
+        long totalBytes = selected.stream().mapToLong(FileEntry::size).sum();
+        boolean downloading = source.remoteMode;
         Dialog<Void> transferDialog = new Dialog<>();
         transferDialog.initModality(javafx.stage.Modality.NONE);
         transferDialog.setTitle("Datentransfer");
-        transferDialog.setHeaderText(move ? "Dateien werden verschoben…" : "Dateien werden übertragen…");
+        transferDialog.setHeaderText(downloading ? "Dateien werden heruntergeladen…" : "Dateien werden hochgeladen…");
 
-        Label currentFileLabel = new Label("Aktuelle Datei: Vorbereitung…");
+        Label currentFileLabel = new Label("Datei: Vorbereitung…");
+        Label currentSizeLabel = new Label("Dateigröße: —");
         ProgressBar currentFileProgress = new ProgressBar(-1);
-        currentFileProgress.setPrefWidth(360);
-        Label overallLabel = new Label("Gesamtfortschritt: 0 von " + selected.size());
+        currentFileProgress.setPrefWidth(390);
+        Label overallLabel = new Label("Gesamt: 0 von " + selected.size() + " Dateien");
+        Label totalSizeLabel = new Label("Gesamtgröße: " + humanSize(totalBytes));
         ProgressBar overallProgress = new ProgressBar(0);
-        overallProgress.setPrefWidth(360);
-
-        VBox transferContent = new VBox(8,
-                currentFileLabel, currentFileProgress,
-                new Separator(),
-                overallLabel, overallProgress);
+        overallProgress.setPrefWidth(390);
+        VBox transferContent = new VBox(8, currentFileLabel, currentSizeLabel,
+                currentFileProgress, new Separator(), overallLabel, totalSizeLabel, overallProgress);
         transferContent.setPadding(new Insets(12));
         transferDialog.getDialogPane().setContent(transferContent);
         transferDialog.getDialogPane().getButtonTypes().setAll(ButtonType.CLOSE);
-        transferDialog.show();
 
         Task<Void> task = new Task<>() {
             @Override protected Void call() throws Exception {
                 int completed = 0;
-                updateProgress(0, selected.size());
+                long completedBytes = 0;
+                updateProgress(0, Math.max(1, totalBytes));
                 for (FileEntry item : selected) {
+                    if (isCancelled()) break;
+                    long itemSize = item.directory() ? directorySize(item) : item.size();
                     updateMessage(item.name());
-                    // The upper bar is indeterminate while the current file/folder
-                    // is being transferred; the lower bar tracks all selected items.
-                    javafx.application.Platform.runLater(() -> currentFileProgress.setProgress(-1));
+                    long baseBytes = completedBytes;
+                    javafx.application.Platform.runLater(() -> {
+                        currentFileLabel.setText((downloading ? "Herunterladen: " : "Hochladen: ") + item.name());
+                        currentSizeLabel.setText("Dateigröße: " + humanSize(itemSize));
+                        currentFileProgress.setProgress(itemSize > 0 ? 0 : -1);
+                    });
                     String name = item.name();
                     if (source.remoteMode) {
                         Path destination = localPane.currentDirectory.resolve(name);
@@ -371,33 +377,71 @@ public class CsCommanderApp extends Application {
                         if (move) deleteTree(item.path());
                     }
                     completed++;
+                    completedBytes += itemSize;
                     int done = completed;
+                    long bytesDone = completedBytes;
                     javafx.application.Platform.runLater(() -> {
                         currentFileProgress.setProgress(1);
-                        overallLabel.setText("Gesamtfortschritt: " + done + " von " + selected.size());
+                        overallLabel.setText("Gesamt: " + done + " von " + selected.size() + " Dateien");
+                        totalSizeLabel.setText("Übertragen: " + humanSize(bytesDone) + " von " + humanSize(totalBytes));
                     });
-                    updateProgress(completed, selected.size());
+                    updateProgress(completedBytes, Math.max(1, totalBytes));
                 }
                 return null;
             }
         };
         task.messageProperty().addListener((obs, oldValue, newValue) ->
-                currentFileLabel.setText("Aktuelle Datei: " + newValue));
+                currentFileLabel.setText((downloading ? "Herunterladen: " : "Hochladen: ") + newValue));
         overallProgress.progressProperty().bind(task.progressProperty());
+
+        // Closing the window is an explicit cancel action, not merely hiding it.
+        transferDialog.setOnCloseRequest(event -> {
+            if (!task.isDone()) {
+                task.cancel(true);
+                currentFileLabel.setText("Übertragung wird abgebrochen…");
+                Thread abort = new Thread(() -> connection.close(), "ftp-transfer-abort");
+                abort.setDaemon(true);
+                abort.start();
+                javafx.application.Platform.runLater(() -> {
+                    if (remotePane.remoteConnection == connection) {
+                        remotePane.remoteConnection = null;
+                        remotePane.remoteMode = false;
+                        ftpPane = null;
+                        selectedFunction = "Keine";
+                        if (functionSelector != null) functionSelector.setValue("Keine");
+                        updateFunctionPanels();
+                        remotePane.refresh();
+                    }
+                });
+            }
+        });
         task.setOnSucceeded(e -> {
-            currentFileProgress.setProgress(1);
-            overallLabel.setText("Gesamtfortschritt: " + selected.size() + " von " + selected.size());
             transferDialog.close();
             source.refresh(); target.refresh();
-            setStatus((move ? "Moved " : "Copied ") + selected.size() + " item(s) between local and FTP");
+            setStatus((move ? "Moved " : "Transferred ") + selected.size() + " item(s) between local and FTP");
+        });
+        task.setOnCancelled(e -> {
+            transferDialog.close();
+            setStatus("FTP-Übertragung abgebrochen; Verbindung wurde getrennt.");
         });
         task.setOnFailed(e -> {
             transferDialog.close();
             error("FTP transfer failed", new IOException(
                     String.valueOf(task.getException() == null ? "Unknown error" : task.getException().getMessage())));
         });
+        transferDialog.show();
         Thread worker = new Thread(task, "ftp-transfer");
-        worker.setDaemon(true); worker.start();
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private static long directorySize(FileEntry entry) {
+        if (entry.remote()) return 0L;
+        try (var walk = Files.walk(entry.path())) {
+            return walk.filter(Files::isRegularFile).mapToLong(path -> {
+                try { return Files.size(path); } catch (IOException ignored) { return 0L; }
+            }).sum();
+        } catch (IOException ignored) { return 0L; }
     }
 
     private void compareAndSync() {
@@ -497,8 +541,7 @@ public class CsCommanderApp extends Application {
                         : row.remote != null && (row.local == null || !row.state.equals("Identisch"));
                 if (!row.state.equals("Identisch")) differences++;
                 row.setAvailable(eligible);
-                row.setSelected(eligible);
-                if (eligible) selectedCount++;
+                row.setSelected(eligible);                if (eligible) selectedCount++;
             }
             summary.setText(rows.size() + " Dateien | " + differences + " Abweichungen | " +
                     selectedCount + " zur Übertragung ausgewählt");
@@ -747,8 +790,7 @@ public class CsCommanderApp extends Application {
         Preferences store = remoteProfileStore();
         String key = remoteProfileKey(name);
         store.put(key + ".name", name);
-        store.put(key + ".protocol", settings.protocol().name());
-        store.put(key + ".host", settings.host());
+        store.put(key + ".protocol", settings.protocol().name());        store.put(key + ".host", settings.host());
         store.put(key + ".port", Integer.toString(settings.port()));
         store.put(key + ".username", settings.username());
         store.put(key + ".password", settings.password());
@@ -997,8 +1039,7 @@ public class CsCommanderApp extends Application {
                     if (remoteConnection != null) remoteConnection.close();
                     remoteConnection = task.getValue();
                     remoteMode = true;
-                    ftpPane = this;
-                    remoteDirectory = remoteConnection.currentDirectory();
+                    ftpPane = this;                    remoteDirectory = remoteConnection.currentDirectory();
                     connectionLabel.setText("Verbunden: " + settings.host());
                     refresh();
                 });
