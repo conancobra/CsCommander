@@ -923,8 +923,8 @@ public class CsCommanderApp extends Application {
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         table.setPrefSize(850, 460);
 
+        boolean[] initialSelection = {true};
         Runnable update = () -> {
-            boolean leftToRight = "Links → Rechts".equals(direction.getValue());
             List<SyncRow> visible = rows.stream().filter(row ->
                     (includeSubdirectories.isSelected() || !row.path.contains("/"))
                     && (includeEmptyDirectories.isSelected() || !row.isDirectory())).toList();
@@ -945,12 +945,14 @@ public class CsCommanderApp extends Application {
                         ? row.local != null && (row.remote == null || differs)
                         : row.remote != null && (row.local == null || differs);
                 row.setAvailable(available);
-                row.setSelected(available);
+                if (initialSelection[0]) row.setSelected(available);
+                else if (!available) row.setSelected(false);
                 if (available) selected++;
             }
             summary.setText(visible.size() + " Einträge | " + different + " Abweichungen | "
                     + selected + " ausgewählt");
             table.refresh();
+            initialSelection[0] = false;
         };
         rowDirection.setOnEditCommit(event -> {
             SyncRow row = event.getRowValue();
@@ -999,7 +1001,8 @@ public class CsCommanderApp extends Application {
 
         Button all = new Button("Alle auswählen");
         Button none = new Button("Keine auswählen");
-        all.setOnAction(e -> rows.stream().filter(SyncRow::isAvailable).forEach(row -> row.setSelected(true)));
+        all.setOnAction(e -> table.getItems().stream().filter(SyncRow::isAvailable)
+                .forEach(row -> row.setSelected(true)));
         none.setOnAction(e -> rows.forEach(row -> row.setSelected(false)));
         ButtonType syncType = new ButtonType("Synchronisieren", ButtonBar.ButtonData.OTHER);
         dialog.getDialogPane().getButtonTypes().addAll(syncType, ButtonType.CLOSE);
