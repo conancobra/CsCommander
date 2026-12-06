@@ -154,6 +154,7 @@ public class CsCommanderApp extends Application {
         }
 
         refreshBoth();
+        leftPane.activate();
     }
 
     private HBox buildTopBar(Stage stage) {
@@ -360,7 +361,10 @@ public class CsCommanderApp extends Application {
                 updateProgress(0, Math.max(1, transferTotalBytes));
                 for (FileEntry item : selected) {
                     if (isCancelled()) break;
-                    long itemSize = item.directory() ? directorySize(item) : item.size();
+                    long itemSize = item.directory()
+                            ? (downloading ? remotePane.remoteConnection.remoteDirectorySize(item.remotePath())
+                                            : directorySize(item))
+                            : item.size();
                     updateMessage(item.name());
                     long baseBytes = completedBytes;
                     javafx.application.Platform.runLater(() -> {
@@ -372,11 +376,17 @@ public class CsCommanderApp extends Application {
                     if (source.remoteMode) {
                         Path destination = localPane.currentDirectory.resolve(name);
                         if (item.directory()) {
-                            remotePane.remoteConnection.downloadDirectory(item.remotePath(), destination);
+                            remotePane.remoteConnection.downloadDirectory(item.remotePath(), destination,
+                                    bytes -> reportDownloadProgress(bytes, itemSize, baseBytes,
+                                            totalForProgress, transferStarted, currentFileProgress,
+                                            overallProgress, speedLabel));
                             if (move) remotePane.remoteConnection.deleteRecursively(
                                     new RemoteEntry(item.name(), item.remotePath(), true, 0, 0));
                         } else {
-                            remotePane.remoteConnection.download(item.remotePath(), destination);
+                            remotePane.remoteConnection.download(item.remotePath(), destination,
+                                    bytes -> reportDownloadProgress(bytes, itemSize, baseBytes,
+                                            totalForProgress, transferStarted, currentFileProgress,
+                                            overallProgress, speedLabel));
                             if (move) remotePane.remoteConnection.delete(
                                     new RemoteEntry(item.name(), item.remotePath(), false, item.size(), 0));
                         }
@@ -409,27 +419,26 @@ public class CsCommanderApp extends Application {
                 currentFileLabel.setText((downloading ? "Herunterladen: " : "Hochladen: ") + newValue));
         overallProgress.progressProperty().bind(task.progressProperty());
 
-        // Closing the window is an explicit cancel action, not merely hiding it.
-        transferDialog.setOnCloseRequest(event -> {
-            if (!task.isDone()) {
-                task.cancel(true);
-                currentFileLabel.setText("Übertragung wird abgebrochen…");
-                Thread abort = new Thread(() -> connection.close(), "ftp-transfer-abort");
-                abort.setDaemon(true);
-                abort.start();
-                javafx.application.Platform.runLater(() -> {
-                    if (remotePane.remoteConnection == connection) {
-                        remotePane.remoteConnection = null;
-                        remotePane.remoteMode = false;
-                        ftpPane = null;
-                        selectedFunction = "Keine";
-                        if (functionSelector != null) functionSelector.setValue("Keine");
-                        updateFunctionPanels();
-                        remotePane.refresh();
-                    }
-                });
+        // Both the title-bar X and the visible CLOSE button cancel the live transfer.
+        Runnable cancelTransfer = () -> {
+            if (task.isDone()) return;
+            task.cancel(true);
+            currentFileLabel.setText("Übertragung wird abgebrochen…");
+            Thread abort = new Thread(connection::close, "ftp-transfer-abort");
+            abort.setDaemon(true);
+            abort.start();
+            if (remotePane.remoteConnection == connection) {
+                remotePane.remoteConnection = null;
+                remotePane.remoteMode = false;
+                ftpPane = null;
+                selectedFunction = "Keine";
+                if (functionSelector != null) functionSelector.setValue("Keine");
+                updateFunctionPanels();
             }
-        });
+        };
+        javafx.scene.Node closeButton = transferDialog.getDialogPane().lookupButton(ButtonType.CLOSE);
+        closeButton.addEventFilter(javafx.event.ActionEvent.ACTION, event -> cancelTransfer.run());
+        transferDialog.setOnCloseRequest(event -> cancelTransfer.run());
         task.setOnSucceeded(e -> {
             transferDialog.close();
             source.refresh(); target.refresh();
@@ -448,6 +457,19 @@ public class CsCommanderApp extends Application {
         Thread worker = new Thread(task, "ftp-transfer");
         worker.setDaemon(true);
         worker.start();
+    }
+
+    private void reportDownloadProgress(long currentBytes, long currentFileSize, long completedBytes,
+                                        long totalBytes, long startedNanos, ProgressBar currentBar,
+                                        ProgressBar overallBar, Label speedLabel) {
+        javafx.application.Platform.runLater(() -> {
+            if (currentFileSize > 0) currentBar.setProgress(Math.min(1.0, (double) currentBytes / currentFileSize));
+            long totalDone = completedBytes + currentBytes;
+            overallBar.setProgress(Math.min(1.0, (double) totalDone / Math.max(1L, totalBytes)));
+            long elapsed = Math.max(1L, System.nanoTime() - startedNanos);
+            double bytesPerSecond = totalDone * 1_000_000_000.0 / elapsed;
+            speedLabel.setText("Geschwindigkeit: " + humanSize((long) bytesPerSecond) + "/s");
+        });
     }
 
     private static long directorySize(FileEntry entry) {
@@ -923,7 +945,8 @@ public class CsCommanderApp extends Application {
                 Comparator<FileEntry> parentFirst = Comparator
                         .comparing((FileEntry item) -> !item.isParent())
                         .thenComparing(item -> !item.directory());
-                return current == null ? parentFirst : parentFirst.thenComparing(current);
+                return current == null ? parentFirst
+                        : parentFirst.thenComparing((first, second) -> current.compare(first, second));
             }, table.comparatorProperty()));
             table.setItems(sortedEntries);
             table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
@@ -1138,6 +1161,9 @@ public class CsCommanderApp extends Application {
         }
 
         void activate() {
+            if (leftPane != null) leftPane.getStyleClass().remove("active-pane");
+            if (rightPane != null) rightPane.getStyleClass().remove("active-pane");
+            if (!getStyleClass().contains("active-pane")) getStyleClass().add("active-pane");
             activePane = this;
             updateFunctionPanels();
             setStatus("Active: " + (remoteMode ? remoteDirectory : currentDirectory));
