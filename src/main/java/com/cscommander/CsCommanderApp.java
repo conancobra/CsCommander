@@ -123,6 +123,8 @@ public class CsCommanderApp extends Application {
             if (!isMaximized) javafx.application.Platform.runLater(saveNormalBounds);
         });
         stage.setOnCloseRequest(event -> {
+            if (leftPane.remoteConnection != null) leftPane.remoteConnection.close();
+            if (rightPane.remoteConnection != null) rightPane.remoteConnection.close();
             windowPrefs.putBoolean("maximized", stage.isMaximized());
             saveNormalBounds.run();
             try { windowPrefs.flush(); } catch (java.util.prefs.BackingStoreException ignored) { }
@@ -203,6 +205,7 @@ public class CsCommanderApp extends Application {
         else if (event.getCode() == KeyCode.BACK_SPACE && activePane != null) { activePane.goParent(); event.consume(); }
         else if (event.getCode() == KeyCode.TAB) {
             activePane = activePane == leftPane ? rightPane : leftPane;
+            activePane.activate();
             activePane.focusList();
             event.consume();
         }
@@ -630,6 +633,7 @@ public class CsCommanderApp extends Application {
                 loadRemoteProfileNames(profiles);
                 Button connect = new Button("Verbinden…");
                 Button disconnect = new Button("Trennen");
+                Button deleteProfile = new Button("Profil löschen");
                 Button refreshRemote = new Button("Aktualisieren");
                 Label connectionLabel = new Label(remoteConnection == null ? "Nicht verbunden" : "Verbunden");
                 connect.setOnAction(e -> connectRemote(profiles, connectionLabel));
@@ -640,9 +644,25 @@ public class CsCommanderApp extends Application {
                     connectionLabel.setText("Nicht verbunden");
                     refresh();
                 });
+                deleteProfile.setOnAction(e -> {
+                    String name = profiles.getValue();
+                    if (name == null) { info("Bitte zuerst ein Profil auswählen."); return; }
+                    Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                            "Profil '" + name + "' wirklich löschen?", ButtonType.YES, ButtonType.NO);
+                    if (confirm.showAndWait().orElse(ButtonType.NO) == ButtonType.YES) {
+                        Preferences store = remoteProfileStore();
+                        String key = remoteProfileKey(name);
+                        for (String suffix : List.of(".name", ".protocol", ".host", ".port",
+                                ".username", ".password", ".directory")) store.remove(key + suffix);
+                        try { store.flush(); } catch (java.util.prefs.BackingStoreException ex) {
+                            error("Profil konnte nicht gelöscht werden", new IOException(ex.getMessage()));
+                        }
+                        loadRemoteProfileNames(profiles);
+                    }
+                });
                 refreshRemote.setOnAction(e -> refresh());
                 functionPanel.getChildren().addAll(new Label("FTP / FTPS / SFTP:"), profiles,
-                        connect, disconnect, refreshRemote, connectionLabel);
+                        connect, disconnect, deleteProfile, refreshRemote, connectionLabel);
             }
         }
 
@@ -738,6 +758,7 @@ public class CsCommanderApp extends Application {
         }
 
         void chooseDirectory() {
+            if (remoteMode) { info("Bei einer FTP-Verbindung bitte den Pfad oben direkt eingeben."); return; }
             DirectoryChooser chooser = new DirectoryChooser();
             chooser.setTitle("Choose directory");
             chooser.setInitialDirectory(currentDirectory.toFile());
