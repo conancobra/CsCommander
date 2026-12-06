@@ -792,7 +792,8 @@ public class CsCommanderApp extends Application {
 
     private record SyncFile(Path path, String remotePath, long size, long modified) {}
     private static final class SyncRow {
-        final String path, state, localSize, remoteSize;
+        final String path, localSize, remoteSize;
+        String state;
         final SyncFile local, remote;
         private final javafx.beans.property.BooleanProperty selected =
                 new javafx.beans.property.SimpleBooleanProperty(false);
