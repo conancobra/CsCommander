@@ -931,6 +931,7 @@ public class CsCommanderApp extends Application {
         private final SortedList<FileEntry> sortedEntries = new SortedList<>(filteredEntries);
         private final TextField filterField = new TextField();
         private boolean showHidden;
+        private boolean focusParentAfterRefresh;
         private final Set<Path> markedPaths = new LinkedHashSet<>();
         private final Set<String> markedRemotePaths = new LinkedHashSet<>();
 
@@ -1287,6 +1288,7 @@ public class CsCommanderApp extends Application {
                     }
                     remoteDirectory = remoteConnection.currentDirectory();
                     pathField.setText(remoteDirectory);
+                    restoreParentFocusIfNeeded();
                     setStatus("FTP: " + remoteDirectory + " — " + entries.size() + " item(s)");
                 });
                 task.setOnFailed(e -> error("FTP directory listing failed", new IOException(
@@ -1313,7 +1315,23 @@ public class CsCommanderApp extends Application {
                     } catch (IOException ignored) { }
                 }
                 pathField.setText(currentDirectory.toString());
+                restoreParentFocusIfNeeded();
             } catch (IOException ex) { error("Cannot read directory", ex); }
+        }
+
+        private void restoreParentFocusIfNeeded() {
+            if (!focusParentAfterRefresh) return;
+            focusParentAfterRefresh = false;
+            for (int i = 0; i < table.getItems().size(); i++) {
+                FileEntry item = table.getItems().get(i);
+                if (item.isParent()) {
+                    table.getSelectionModel().clearAndSelect(i);
+                    table.getFocusModel().focus(i);
+                    table.scrollTo(i);
+                    table.requestFocus();
+                    break;
+                }
+            }
         }
 
         void navigate(Path path) {
@@ -1350,12 +1368,16 @@ public class CsCommanderApp extends Application {
                     int end = remoteDirectory.endsWith("/") ? remoteDirectory.length() - 1 : remoteDirectory.length();
                     int slash = remoteDirectory.lastIndexOf('/', end - 1);
                     remoteDirectory = slash <= 0 ? "/" : remoteDirectory.substring(0, slash);
+                    focusParentAfterRefresh = true;
                     refresh();
                 }
                 return;
             }
             Path parent = currentDirectory.getParent();
-            if (parent != null) navigate(parent);
+            if (parent != null) {
+                focusParentAfterRefresh = true;
+                navigate(parent);
+            }
         }
 
         void chooseDirectory() {
