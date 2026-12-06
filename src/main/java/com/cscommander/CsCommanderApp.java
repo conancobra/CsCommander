@@ -1449,8 +1449,8 @@ public class CsCommanderApp extends Application {
             functionPanel.setVisible(true);
             functionPanel.setManaged(true);
             if ("Vergleichen / Synchronisieren".equals(function)) {
-                Button compare = new Button("Lokalen Ordner mit FTP vergleichen…");
-                Label hint = new Label("Vergleicht den aktuellen Ordner beider Fenster");
+                Button compare = new Button("Ordner vergleichen / synchronisieren…");
+                Label hint = new Label("Vergleicht beide Fenster inklusive Unterordner");
                 compare.setOnAction(e -> compareAndSync());
                 functionPanel.getChildren().addAll(compare, hint);
             }
