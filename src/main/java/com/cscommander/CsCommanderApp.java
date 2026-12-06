@@ -160,8 +160,15 @@ public class CsCommanderApp extends Application {
             javafx.application.Platform.runLater(() -> stage.setMaximized(true));
         }
 
+        // On startup, place the cursor on the parent-directory entry
+        // in the left pane, ready for immediate keyboard navigation.
+        leftPane.focusParentAfterRefresh = true;
         refreshBoth();
         leftPane.activate();
+        javafx.application.Platform.runLater(() -> {
+            leftPane.restoreParentFocusIfNeeded();
+            leftPane.focusList();
+        });
     }
 
     private HBox buildTopBar(Stage stage) {
