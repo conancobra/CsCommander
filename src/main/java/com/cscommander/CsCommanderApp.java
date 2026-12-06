@@ -40,6 +40,7 @@ public class CsCommanderApp extends Application {
     private FilePane leftPane;
     private FilePane rightPane;
     private FilePane activePane;
+    private String selectedFunction = "Keine";
     private Label status;
     private final DateTimeFormatter dateFormat =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
@@ -169,12 +170,8 @@ public class CsCommanderApp extends Application {
                 "Keine", "FTP / SFTP"));
         selector.setValue("Keine");
         selector.setOnAction(e -> {
-            String selected = selector.getValue();
-            if ("FTP / SFTP".equals(selected)) {
-                activePane.showFunctionPanel("FTP / SFTP");
-            } else {
-                activePane.showFunctionPanel(null);
-            }
+            selectedFunction = selector.getValue() == null ? "Keine" : selector.getValue();
+            activePane.showFunctionPanel(selectedFunction);
         });
         HBox bar = new HBox(8, label, selector);
         bar.setAlignment(Pos.CENTER_LEFT);
@@ -215,6 +212,7 @@ public class CsCommanderApp extends Application {
     private void moveSelected() { transfer(true); }
 
     private void packSelected(Stage stage) {
+        if (activePane.remoteMode) { info("ZIP archives can currently only be created from local files."); return; }
         List<Path> selected = activePane.selectedPaths();
         if (selected.isEmpty()) { info("Select files or folders to pack."); return; }
         FileChooser chooser = new FileChooser();
@@ -233,6 +231,7 @@ public class CsCommanderApp extends Application {
     }
 
     private void extractSelected(Stage stage) {
+        if (activePane.remoteMode) { info("ZIP extraction is currently available only for local files."); return; }
         List<Path> selected = activePane.selectedPaths();
         if (selected.size() != 1 || !selected.get(0).getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip")) {
             info("Select exactly one .zip file to extract.");
@@ -284,6 +283,11 @@ public class CsCommanderApp extends Application {
         FilePane localPane = source.remoteMode ? target : source;
         FilePane remotePane = source.remoteMode ? source : target;
         if (remotePane.remoteConnection == null) { info("Connect the FTP pane first."); return; }
+        Alert overwrite = new Alert(Alert.AlertType.CONFIRMATION,
+                "Falls eine Datei im Ziel bereits existiert, soll sie überschrieben werden?",
+                ButtonType.YES, ButtonType.NO);
+        overwrite.setHeaderText("FTP-Dateiübertragung");
+        if (overwrite.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) return;
         Task<Void> task = new Task<>() {
             @Override protected Void call() throws Exception {
                 for (FileEntry item : selected) {
@@ -322,6 +326,7 @@ public class CsCommanderApp extends Application {
     }
 
     private void deleteSelected() {
+        if (activePane.remoteMode) { info("Remote delete is not yet available in the integrated pane."); return; }
         List<Path> selected = activePane.selectedPaths();
         if (selected.isEmpty()) { info("Select one or more files first."); return; }
         Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
@@ -336,6 +341,7 @@ public class CsCommanderApp extends Application {
     }
 
     private void createFolder() {
+        if (activePane.remoteMode) { info("Remote folder creation is not yet available in the integrated pane."); return; }
         TextInputDialog dialog = new TextInputDialog("New folder");
         dialog.setHeaderText("Create folder in " + activePane.currentDirectory);
         dialog.setContentText("Folder name:");
@@ -640,7 +646,11 @@ public class CsCommanderApp extends Application {
             }
         }
 
-        void activate() { activePane = this; setStatus("Active: " + currentDirectory); }
+        void activate() {
+            activePane = this;
+            showFunctionPanel(selectedFunction);
+            setStatus("Active: " + (remoteMode ? remoteDirectory : currentDirectory));
+        }
         void focusList() { table.requestFocus(); }
 
         void refresh() {
@@ -738,7 +748,7 @@ public class CsCommanderApp extends Application {
         private void toggleMarkedFocused() {
             FileEntry focused = table.getFocusModel().getFocusedItem();
             if (focused == null) focused = table.getSelectionModel().getSelectedItem();
-            if (focused == null) return;
+            if (focused == null || focused.remote()) return;
             Path path = focused.path();
             if (!markedPaths.add(path)) markedPaths.remove(path);
             table.refresh();
@@ -746,6 +756,9 @@ public class CsCommanderApp extends Application {
         }
 
         List<FileEntry> selectedEntries() {
+            if (!remoteMode && !markedPaths.isEmpty()) {
+                return entries.stream().filter(item -> !item.remote() && markedPaths.contains(item.path())).toList();
+            }
             FileEntry focused = table.getFocusModel().getFocusedItem();
             if (focused == null) focused = table.getSelectionModel().getSelectedItem();
             return focused == null ? List.of() : List.of(focused);
