@@ -1302,13 +1302,13 @@ public class CsCommanderApp extends Application {
         List<Path> selected = activePane.selectedPaths();
         if (selected.isEmpty()) { info("Select one or more files first."); return; }
         Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
-                "Permanently delete " + selected.size() + " selected item(s)?", ButtonType.YES, ButtonType.NO);
-        confirm.setHeaderText("Delete files and folders");
+                "Move " + selected.size() + " selected item(s) to the Windows Recycle Bin?", ButtonType.YES, ButtonType.NO);
+        confirm.setHeaderText("Move to Recycle Bin");
         if (confirm.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) return;
         try {
-            for (Path path : selected) deleteTree(path);
+            for (Path path : selected) moveToRecycleBin(path);
             activePane.refresh();
-            setStatus("Deleted " + selected.size() + " item(s)");
+            setStatus("Moved " + selected.size() + " item(s) to Recycle Bin");
         } catch (IOException ex) { error("Delete failed", ex); }
     }
 
@@ -1342,6 +1342,17 @@ public class CsCommanderApp extends Application {
         });
     }
 
+
+    private static void moveToRecycleBin(Path path) throws IOException {
+        java.io.File file = path.toFile();
+        if (!java.awt.Desktop.isDesktopSupported()
+                || !java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.MOVE_TO_TRASH)) {
+            throw new IOException("Windows-Papierkorb wird auf diesem System nicht unterstützt.");
+        }
+        if (!java.awt.Desktop.getDesktop().moveToTrash(file)) {
+            throw new IOException("Datei konnte nicht in den Papierkorb verschoben werden: " + path);
+        }
+    }
     private static void deleteTree(Path path) throws IOException {
         com.cscommander.fs.FileOperations.delete(path);
     }
