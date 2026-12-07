@@ -44,6 +44,7 @@ The `feature/ftp-ftps-sftp` branch contains the following working implementation
 - F6: move to the other panel
 - F7: create a folder
 - F8 / Delete: delete selected items
+- Alt+F7: search for files by name and optional content
 - Enter: open folder or file
 - Backspace: parent directory
 - Tab: switch active panel

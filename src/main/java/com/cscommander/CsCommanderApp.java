@@ -6,6 +6,8 @@ import com.cscommander.net.RemoteConnectionService;
 import com.cscommander.net.RemoteConnectionService.ConnectionSettings;
 import com.cscommander.net.RemoteConnectionService.Protocol;
 import com.cscommander.net.RemoteConnectionService.RemoteEntry;
+import com.cscommander.fs.MultiRenameService;
+import com.cscommander.fs.FileSearchService;
 import javafx.animation.PauseTransition;
 import javafx.util.Duration;
 import javafx.beans.property.ReadOnlyStringWrapper;
@@ -173,6 +175,8 @@ public class CsCommanderApp extends Application {
         Button delete = button("F8  Delete", e -> deleteSelected());
         Button pack = button("Pack ZIP", e -> packSelected(stage));
         Button extract = button("Extract ZIP", e -> extractSelected(stage));
+        Button multiRename = button("Multi-rename", e -> multiRenameSelected());
+        Button findFiles = button("Find files", e -> showFindFilesDialog());
         Button refresh = button("Refresh", e -> refreshBoth());
         Button swap = button("Swap panes", e -> {
             SplitPane split = (SplitPane) ((BorderPane) stage.getScene().getRoot()).getCenter();
@@ -183,7 +187,7 @@ public class CsCommanderApp extends Application {
             activePane = leftPane;
             activePane.activate();
         });
-        HBox bar = new HBox(8, copy, move, mkdir, delete, pack, extract, refresh, swap);
+        HBox bar = new HBox(8, copy, move, mkdir, delete, pack, extract, multiRename, findFiles, refresh, swap);
         bar.setPadding(new Insets(10));
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("toolbar");
@@ -246,6 +250,7 @@ public class CsCommanderApp extends Application {
             reconnectLastFtpConnection();
             event.consume();
         }
+        else if (event.isAltDown() && event.getCode() == KeyCode.F7) { showFindFilesDialog(); event.consume(); }
         else if (event.getCode() == KeyCode.F5) { copySelected(); event.consume(); }
         else if (event.getCode() == KeyCode.F6) { moveSelected(); event.consume(); }
         else if (event.getCode() == KeyCode.F7) { createFolder(); event.consume(); }
@@ -1312,6 +1317,242 @@ public class CsCommanderApp extends Application {
         } catch (IOException ex) { error("Delete failed", ex); }
     }
 
+    private void multiRenameSelected() {
+        if (activePane.remoteMode) {
+            info("Multi-rename is available for local files.");
+            return;
+        }
+        List<Path> sources = activePane.selectedPaths();
+        if (sources.isEmpty()) { info("Select one or more files or folders first."); return; }
+
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Multi-rename");
+        dialog.setHeaderText("Rename " + sources.size() + " selected item(s)");
+        ButtonType applyButton = new ButtonType("Rename", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(applyButton, ButtonType.CANCEL);
+
+        TextField mask = new TextField("[N]");
+        TextField search = new TextField();
+        TextField replacement = new TextField();
+        TextField counterStart = new TextField("1");
+        mask.setPromptText("[N]_[C:3].[E]");
+        search.setPromptText("Optional text to find");
+        replacement.setPromptText("Replace with");
+        counterStart.setPrefColumnCount(5);
+
+        TableView<MultiRenameService.Rename> preview = new TableView<>();
+        TableColumn<MultiRenameService.Rename, String> oldName = new TableColumn<>("Current name");
+        oldName.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().sourceName()));
+        TableColumn<MultiRenameService.Rename, String> newName = new TableColumn<>("New name");
+        newName.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().targetName()));
+        oldName.setPrefWidth(300);
+        newName.setPrefWidth(300);
+        preview.getColumns().addAll(oldName, newName);
+        preview.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        preview.setPrefHeight(300);
+        Label hint = new Label("Mask tokens: [N] name, [E] extension, [C] counter; add :width, e.g. [C:3].");
+        Label validation = new Label();
+        validation.setStyle("-fx-text-fill: #b00020;");
+        Button apply = (Button) dialog.getDialogPane().lookupButton(applyButton);
+
+        Runnable updatePreview = () -> {
+            try {
+                int start = Integer.parseInt(counterStart.getText().trim());
+                List<MultiRenameService.Rename> rows = MultiRenameService.preview(
+                        sources, mask.getText(), search.getText(), replacement.getText(), start);
+                preview.setItems(FXCollections.observableArrayList(rows));
+                validation.setText("");
+                apply.setDisable(rows.isEmpty());
+            } catch (RuntimeException ex) {
+                preview.getItems().clear();
+                validation.setText(ex.getMessage() == null ? "Invalid rename pattern." : ex.getMessage());
+                apply.setDisable(true);
+            }
+        };
+        mask.textProperty().addListener((obs, oldValue, newValue) -> updatePreview.run());
+        search.textProperty().addListener((obs, oldValue, newValue) -> updatePreview.run());
+        replacement.textProperty().addListener((obs, oldValue, newValue) -> updatePreview.run());
+        counterStart.textProperty().addListener((obs, oldValue, newValue) -> updatePreview.run());
+        updatePreview.run();
+
+        GridPane fields = new GridPane();
+        fields.setHgap(8);
+        fields.setVgap(8);
+        fields.addRow(0, new Label("Rename mask:"), mask);
+        fields.addRow(1, new Label("Search:"), search, new Label("Replace:"), replacement);
+        fields.addRow(2, new Label("Counter starts at:"), counterStart);
+        GridPane.setHgrow(mask, Priority.ALWAYS);
+        VBox content = new VBox(10, fields, hint, validation, preview);
+        content.setPadding(new Insets(8));
+        dialog.getDialogPane().setContent(content);
+        dialog.getDialogPane().setPrefWidth(760);
+        dialog.showAndWait().filter(applyButton::equals).ifPresent(button -> {
+            try {
+                List<MultiRenameService.Rename> names = MultiRenameService.preview(
+                        sources, mask.getText(), search.getText(), replacement.getText(),
+                        Integer.parseInt(counterStart.getText().trim()));
+                MultiRenameService.apply(sources, names);
+                activePane.refresh();
+                setStatus("Renamed " + sources.size() + " item(s)");
+            } catch (IOException | RuntimeException ex) {
+                error("Multi-rename failed", ex instanceof IOException io ? io : new IOException(ex.getMessage(), ex));
+            }
+        });
+    }
+
+    private void showFindFilesDialog() {
+        FilePane targetPane = activePane.remoteMode
+                ? (activePane == leftPane ? rightPane : leftPane) : activePane;
+        Path initialDirectory = targetPane.currentDirectory;
+
+        Dialog<Void> dialog = new Dialog<>();
+        dialog.setTitle("Find Files");
+        dialog.setHeaderText("Search files by name and optional content");
+        ButtonType searchType = new ButtonType("Search", ButtonBar.ButtonData.OTHER);
+        ButtonType stopType = new ButtonType("Stop", ButtonBar.ButtonData.OTHER);
+        ButtonType goToType = new ButtonType("Go to", ButtonBar.ButtonData.OTHER);
+        dialog.getDialogPane().getButtonTypes().addAll(searchType, stopType, goToType, ButtonType.CLOSE);
+
+        TextField directory = new TextField(initialDirectory.toString());
+        TextField nameMask = new TextField("*");
+        TextField contentText = new TextField();
+        CheckBox recursive = new CheckBox("Search subdirectories");
+        recursive.setSelected(true);
+        CheckBox includeDirectories = new CheckBox("Include matching directory names");
+        Button browseDirectory = new Button("Browse…");
+        browseDirectory.setOnAction(event -> {
+            DirectoryChooser chooser = new DirectoryChooser();
+            chooser.setTitle("Search directory");
+            try {
+                Path path = Path.of(directory.getText()).toAbsolutePath().normalize();
+                if (Files.isDirectory(path)) chooser.setInitialDirectory(path.toFile());
+                else if (Files.isDirectory(initialDirectory)) chooser.setInitialDirectory(initialDirectory.toFile());
+            } catch (InvalidPathException ignored) { }
+            java.io.File selected = chooser.showDialog(dialog.getDialogPane().getScene().getWindow());
+            if (selected != null) directory.setText(selected.toPath().toString());
+        });
+
+        TableView<FileSearchService.Result> results = new TableView<>();
+        TableColumn<FileSearchService.Result, String> resultName = new TableColumn<>("Name");
+        resultName.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                cell.getValue().path().getFileName().toString()));
+        TableColumn<FileSearchService.Result, String> resultPath = new TableColumn<>("Path");
+        resultPath.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                cell.getValue().path().getParent().toString()));
+        TableColumn<FileSearchService.Result, String> resultSize = new TableColumn<>("Size");
+        resultSize.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().directory()
+                ? "<DIR>" : humanSize(cell.getValue().size())));
+        results.getColumns().addAll(resultName, resultPath, resultSize);
+        resultName.setPrefWidth(220);
+        resultPath.setPrefWidth(460);
+        results.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        results.setPrefSize(760, 360);
+        Label statusLine = new Label("Ready");
+
+        HBox directoryRow = new HBox(8, new Label("Search in:"), directory, browseDirectory);
+        HBox.setHgrow(directory, Priority.ALWAYS);
+        GridPane fields = new GridPane();
+        fields.setHgap(8);
+        fields.setVgap(8);
+        fields.addRow(0, new Label("File name:"), nameMask);
+        fields.addRow(1, new Label("Containing text:"), contentText);
+        GridPane.setHgrow(nameMask, Priority.ALWAYS);
+        GridPane.setHgrow(contentText, Priority.ALWAYS);
+        VBox content = new VBox(9, directoryRow, fields,
+                new HBox(16, recursive, includeDirectories), results, statusLine);
+        content.setPadding(new Insets(8));
+        dialog.getDialogPane().setContent(content);
+        dialog.getDialogPane().setPrefWidth(820);
+
+        Button searchButton = (Button) dialog.getDialogPane().lookupButton(searchType);
+        Button stopButton = (Button) dialog.getDialogPane().lookupButton(stopType);
+        Button goToButton = (Button) dialog.getDialogPane().lookupButton(goToType);
+        stopButton.setDisable(true);
+        goToButton.setDisable(true);
+        java.util.concurrent.atomic.AtomicReference<Task<List<FileSearchService.Result>>> activeSearch =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        searchButton.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
+            event.consume();
+            final Path root;
+            try {
+                root = Path.of(directory.getText()).toAbsolutePath().normalize();
+                if (!Files.isDirectory(root)) throw new IOException("Search directory does not exist.");
+            } catch (InvalidPathException | IOException ex) {
+                statusLine.setText(ex.getMessage());
+                return;
+            }
+            results.getItems().clear();
+            goToButton.setDisable(true);
+            String selectedNameMask = nameMask.getText();
+            String selectedContentText = contentText.getText();
+            boolean searchRecursively = recursive.isSelected();
+            boolean searchDirectories = includeDirectories.isSelected();
+            Task<List<FileSearchService.Result>> task = new Task<>() {
+                @Override protected List<FileSearchService.Result> call() throws Exception {
+                    return FileSearchService.search(root, selectedNameMask, selectedContentText,
+                            searchRecursively, searchDirectories, this::isCancelled,
+                            count -> updateMessage("Scanned " + count + " entries…"));
+                }
+            };
+            activeSearch.set(task);
+            searchButton.setDisable(true);
+            stopButton.setDisable(false);
+            statusLine.textProperty().bind(task.messageProperty());
+            task.setOnSucceeded(done -> {
+                results.setItems(FXCollections.observableArrayList(task.getValue().stream()
+                        .sorted(Comparator.comparing(item -> item.path().toString(), String.CASE_INSENSITIVE_ORDER))
+                        .toList()));
+                statusLine.textProperty().unbind();
+                statusLine.setText("Found " + results.getItems().size() + " item(s)");
+                searchButton.setDisable(false);
+                stopButton.setDisable(true);
+                goToButton.setDisable(results.getItems().isEmpty());
+            });
+            task.setOnFailed(done -> {
+                statusLine.textProperty().unbind();
+                statusLine.setText("Search failed: " + task.getException().getMessage());
+                searchButton.setDisable(false);
+                stopButton.setDisable(true);
+            });
+            task.setOnCancelled(done -> {
+                statusLine.textProperty().unbind();
+                statusLine.setText("Search cancelled");
+                searchButton.setDisable(false);
+                stopButton.setDisable(true);
+            });
+            Thread worker = new Thread(task, "file-search");
+            worker.setDaemon(true);
+            worker.start();
+        });
+        stopButton.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
+            event.consume();
+            Task<List<FileSearchService.Result>> task = activeSearch.get();
+            if (task != null) task.cancel();
+        });
+        goToButton.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
+            event.consume();
+            FileSearchService.Result selected = results.getSelectionModel().getSelectedItem();
+            if (selected == null) {
+                statusLine.setText("Select a result first.");
+                return;
+            }
+            dialog.close();
+            targetPane.reveal(selected.path());
+        });
+        results.setOnMouseClicked(event -> {
+            if (event.getClickCount() == 2 && results.getSelectionModel().getSelectedItem() != null) {
+                FileSearchService.Result selected = results.getSelectionModel().getSelectedItem();
+                dialog.close();
+                targetPane.reveal(selected.path());
+            }
+        });
+        dialog.setOnHidden(event -> {
+            Task<List<FileSearchService.Result>> task = activeSearch.get();
+            if (task != null && !task.isDone()) task.cancel();
+        });
+        dialog.show();
+    }
+
     private void createFolder() {
         TextInputDialog dialog = new TextInputDialog("New folder");
         dialog.setHeaderText(activePane.remoteMode
@@ -1951,6 +2192,29 @@ public class CsCommanderApp extends Application {
             markedRemotePaths.clear();
             refresh();
             activate();
+        }
+
+        void reveal(Path path) {
+            Path normalized = path.toAbsolutePath().normalize();
+            Path parent = normalized.getParent();
+            if (parent == null) {
+                navigate(normalized);
+                return;
+            }
+            filterField.clear();
+            navigate(parent);
+            for (int i = 0; i < table.getItems().size(); i++) {
+                FileEntry entry = table.getItems().get(i);
+                if (!entry.isParent() && normalized.equals(entry.path())) {
+                    table.getSelectionModel().clearAndSelect(i);
+                    table.getFocusModel().focus(i);
+                    table.scrollTo(i);
+                    break;
+                }
+            }
+            activePane = this;
+            activate();
+            focusList();
         }
 
         void open(Path path) {
