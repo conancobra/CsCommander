@@ -45,8 +45,9 @@ public class CsCommanderApp extends Application {
     private FilePane activePane;
     private FilePane ftpPane;
     private FilePane lastFtpPane;
-    private String selectedFunction = "Keine";
+    private String selectedFunction = "None";
     private ComboBox<String> functionSelector;
+    private final HBox functionOptionsPanel = new HBox(8);
     private Label status;
     private final DateTimeFormatter dateFormat =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
@@ -198,38 +199,34 @@ public class CsCommanderApp extends Application {
     }
 
     private HBox buildFunctionSelector() {
-        Label label = new Label("Funktionen:");
+        Label label = new Label("Functions:");
         ComboBox<String> selector = new ComboBox<>(FXCollections.observableArrayList(
-                "Keine", "FTP / SFTP", "Vergleichen / Synchronisieren", "Dateien nach Inhalt vergleichen"));
+                "None", "FTP / SFTP", "Directory Sync", "File Sync"));
         functionSelector = selector;
-        selector.setValue("Keine");
+        selector.setValue("None");
         selector.setOnAction(e -> {
-            selectedFunction = selector.getValue() == null ? "Keine" : selector.getValue();
+            selectedFunction = selector.getValue() == null ? "None" : selector.getValue();
             updateFunctionPanels();
         });
-        HBox bar = new HBox(8, label, selector);
+
+        functionOptionsPanel.setAlignment(Pos.CENTER_LEFT);
+        functionOptionsPanel.setPadding(new Insets(0, 0, 0, 10));
+
+        HBox bar = new HBox(10, label, selector,
+                new Separator(javafx.geometry.Orientation.VERTICAL), functionOptionsPanel);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.setPadding(new Insets(5, 10, 5, 10));
+        HBox.setHgrow(functionOptionsPanel, Priority.ALWAYS);
         bar.getStyleClass().add("toolbar");
         return bar;
     }
 
     private void updateFunctionPanels() {
-        if (leftPane == null || rightPane == null || activePane == null) return;
-        if ("FTP / SFTP".equals(selectedFunction)) {
-            if (ftpPane != null) {
-                leftPane.showFunctionPanel(ftpPane == leftPane ? selectedFunction : "Keine");
-                rightPane.showFunctionPanel(ftpPane == rightPane ? selectedFunction : "Keine");
-            } else {
-                leftPane.showFunctionPanel(leftPane == activePane ? selectedFunction : "Keine");
-                rightPane.showFunctionPanel(rightPane == activePane ? selectedFunction : "Keine");
-            }
-        } else {
-            leftPane.showFunctionPanel(leftPane == activePane ? selectedFunction : "Keine");
-            rightPane.showFunctionPanel(rightPane == activePane ? selectedFunction : "Keine");
-        }
+        if (activePane == null) return;
+        FilePane panelOwner = "FTP / SFTP".equals(selectedFunction) && ftpPane != null
+                ? ftpPane : activePane;
+        panelOwner.showFunctionPanel(selectedFunction);
     }
-
     private HBox buildStatusBar() {
         status = new Label("Ready");
         HBox bar = new HBox(status);
@@ -642,7 +639,7 @@ public class CsCommanderApp extends Application {
 
     private void showSyncDialog(FilePane local, FilePane remote, List<SyncRow> rows) {
         Dialog<Void> dialog = new Dialog<>();
-        dialog.setTitle("Verzeichnisvergleich");
+        dialog.setTitle("Directory Sync");
         dialog.setHeaderText("Lokal: " + local.currentDirectory + "    |    FTP: " + remote.remoteDirectory);
         ComboBox<String> direction = new ComboBox<>(FXCollections.observableArrayList("Lokal → FTP", "FTP → Lokal"));
         direction.setValue("Lokal → FTP");
@@ -934,7 +931,7 @@ public class CsCommanderApp extends Application {
             long rightOnly = rows.stream().filter(r -> "Nur rechts".equals(r[1])).count();
 
             Dialog<Void> dialog = new Dialog<>();
-            dialog.setTitle("Dateien nach Inhalt vergleichen");
+            dialog.setTitle("File Sync");
             dialog.setHeaderText("Links: " + leftRoot + "\nRechts: " + rightRoot);
             dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
             Label summary = new Label("Identisch: " + identical
@@ -1424,7 +1421,7 @@ public class CsCommanderApp extends Application {
         private final TextField pathField = new TextField();
         private final ComboBox<DriveEntry> driveSelector = new ComboBox<>();
         private final TableView<FileEntry> table = new TableView<>();
-        private final HBox functionPanel = new HBox(8);
+
         private final ObservableList<FileEntry> entries = FXCollections.observableArrayList();
         private final FilteredList<FileEntry> filteredEntries = new FilteredList<>(entries, item -> true);
         private final SortedList<FileEntry> sortedEntries = new SortedList<>(filteredEntries);
@@ -1438,7 +1435,7 @@ public class CsCommanderApp extends Application {
             currentDirectory = start;
             getStyleClass().add("file-pane");
 
-            driveSelector.setPromptText("Laufwerk");
+            driveSelector.setPromptText("Drive");
             driveSelector.setPrefWidth(190);
             driveSelector.setMinWidth(130);
             refreshDriveList();
@@ -1471,13 +1468,6 @@ public class CsCommanderApp extends Application {
             pathBar.setPadding(new Insets(8));
             HBox.setHgrow(pathField, Priority.ALWAYS);
             setTop(pathBar);
-
-            // General-purpose function area: intentionally empty until a function
-            // is selected from the function selector at the bottom of the window.
-            functionPanel.setAlignment(Pos.CENTER_LEFT);
-            functionPanel.setPadding(new Insets(6, 8, 6, 8));
-            functionPanel.setVisible(false);
-            functionPanel.setManaged(false);
 
             TableColumn<FileEntry, String> name = new TableColumn<>("Name");
             name.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().name()));
@@ -1518,31 +1508,51 @@ public class CsCommanderApp extends Application {
                 }
             });
             name.setPrefWidth(350);
-            TableColumn<FileEntry, String> size = new TableColumn<>("Size");
-            size.setCellValueFactory(c -> new ReadOnlyStringWrapper(
-                    c.getValue().directory() ? "<DIR>" : humanSize(c.getValue().size())));
+            TableColumn<FileEntry, Long> size = new TableColumn<>("Size");
+            size.setCellValueFactory(c -> new javafx.beans.property.ReadOnlyObjectWrapper<>(
+                    c.getValue().directory() ? -1L : c.getValue().size()));
+            size.setCellFactory(column -> new TableCell<>() {
+                @Override
+                protected void updateItem(Long value, boolean empty) {
+                    super.updateItem(value, empty);
+                    setText(empty || value == null ? null : value < 0 ? "<DIR>" : humanSize(value));
+                }
+            });
             size.setPrefWidth(100);
-            TableColumn<FileEntry, String> modified = new TableColumn<>("Modified");
-            modified.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().modified()));
+
+            TableColumn<FileEntry, Long> modified = new TableColumn<>("Modified");
+            modified.setCellValueFactory(c -> new javafx.beans.property.ReadOnlyObjectWrapper<>(
+                    c.getValue().modifiedMillis()));
+            modified.setCellFactory(column -> new TableCell<>() {
+                @Override
+                protected void updateItem(Long value, boolean empty) {
+                    super.updateItem(value, empty);
+                    FileEntry entry = empty ? null : getTableRow().getItem();
+                    setText(entry == null ? null : entry.modified());
+                }
+            });
             modified.setPrefWidth(145);
 
             table.getColumns().addAll(name, size, modified);
             name.setComparator(String.CASE_INSENSITIVE_ORDER);
-            size.setComparator((a, b) -> Long.compare(CsCommanderApp.parseHumanSize(a), CsCommanderApp.parseHumanSize(b)));
-            modified.setComparator(String.CASE_INSENSITIVE_ORDER);
-            sortedEntries.comparatorProperty().bind(Bindings.createObjectBinding(() -> {
+            table.setSortPolicy(tv -> {
                 Comparator<FileEntry> parentAndFoldersFirst = Comparator
                         .comparing((FileEntry item) -> !item.isParent())
                         .thenComparing(item -> !item.directory());
-                Comparator<FileEntry> alphabetical = Comparator.comparing(
-                        FileEntry::name, String.CASE_INSENSITIVE_ORDER);
-                Comparator<FileEntry> current = table.getComparator();
-                return current == null
-                        ? parentAndFoldersFirst.thenComparing(alphabetical)
-                        : parentAndFoldersFirst
-                                .thenComparing((first, second) -> current.compare(first, second))
-                                .thenComparing(alphabetical);
-            }, table.comparatorProperty()));
+
+                Comparator<FileEntry> selectedSort = tv.getComparator();
+                Comparator<FileEntry> finalSort = parentAndFoldersFirst;
+
+                if (selectedSort != null) {
+                    finalSort = finalSort.thenComparing(selectedSort);
+                } else {
+                    finalSort = finalSort.thenComparing(
+                            FileEntry::name, String.CASE_INSENSITIVE_ORDER);
+                }
+
+                FXCollections.sort(entries, finalSort);
+                return true;
+            });
             table.setItems(sortedEntries);
             table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
             table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
@@ -1593,9 +1603,10 @@ public class CsCommanderApp extends Application {
                 row.setContextMenu(menu);
                 return row;
             });
-            VBox centerContent = new VBox(0, functionPanel, table);
-            VBox.setVgrow(table, Priority.ALWAYS);
-            setCenter(centerContent);
+            setCenter(table);
+            pathField.setAlignment(Pos.CENTER_RIGHT);
+            pathField.focusedProperty().addListener((obs, oldValue, focused) -> updatePathFieldDisplay());
+            pathField.widthProperty().addListener((obs, oldValue, newValue) -> updatePathFieldDisplay());
             pathField.setOnAction(e -> {
                 if (remoteMode) { remoteDirectory = pathField.getText().trim(); refresh(); }
                 else navigate(Path.of(pathField.getText()));
@@ -1699,79 +1710,86 @@ public class CsCommanderApp extends Application {
         }
 
         void showFunctionPanel(String function) {
-            functionPanel.getChildren().clear();
-            if (function == null || function.isBlank() || "Keine".equals(function)) {
-                functionPanel.setVisible(false);
-                functionPanel.setManaged(false);
+            functionOptionsPanel.getChildren().clear();
+
+            if (function == null || function.isBlank() || "None".equals(function)) {
                 return;
             }
-            functionPanel.setVisible(true);
-            functionPanel.setManaged(true);
-            if ("Vergleichen / Synchronisieren".equals(function)) {
-                Button compare = new Button("Ordner vergleichen / synchronisieren…");
-                Label hint = new Label("Vergleicht beide Fenster inklusive Unterordner");
-                compare.setOnAction(e -> compareAndSync());
-                functionPanel.getChildren().addAll(compare, hint);
+
+            if ("Directory Sync".equals(function)) {
+                Button sync = new Button("Open Directory Sync...");
+                Label hint = new Label("Compare and synchronize both panes, including subdirectories");
+                sync.setOnAction(e -> compareAndSync());
+                functionOptionsPanel.getChildren().addAll(sync, hint);
             }
-            if ("Dateien nach Inhalt vergleichen".equals(function)) {
-                Button compareContent = new Button("Dateien nach Inhalt vergleichen…");
-                Label hint = new Label("Vergleicht Dateien byteweise zwischen beiden Fenstern");
-                compareContent.setOnAction(e -> compareFilesByContent());
-                functionPanel.getChildren().addAll(compareContent, hint);
+
+            if ("File Sync".equals(function)) {
+                Button compare = new Button("Compare file contents...");
+                Label hint = new Label("Compare files byte-by-byte between both panes");
+                compare.setOnAction(e -> compareFilesByContent());
+                functionOptionsPanel.getChildren().addAll(compare, hint);
             }
+
             if ("FTP / SFTP".equals(function)) {
-                // FTP controls stay on the pane assigned to FTP, even when the
-                // user activates or selects files in the other (local) pane.
                 if ((ftpPane != null && ftpPane != this)
                         || (ftpPane == null && activePane != this)) {
-                    functionPanel.getChildren().clear();
-                    functionPanel.setVisible(false);
-                    functionPanel.setManaged(false);
                     return;
                 }
+
                 ComboBox<String> profiles = new ComboBox<>();
-                profiles.setPromptText("Gespeichertes Profil");
+                profiles.setPromptText("Saved profile");
                 profiles.setPrefWidth(155);
                 loadRemoteProfileNames(profiles);
-                Button connect = new Button("Verbinden…");
-                Button disconnect = new Button("Trennen");
-                Button deleteProfile = new Button("Profil löschen");
-                Button refreshRemote = new Button("Aktualisieren");
-                Label connectionLabel = new Label(remoteConnection == null ? "Nicht verbunden" : "Verbunden");
+
+                Button connect = new Button("Connect...");
+                Button disconnect = new Button("Disconnect");
+                Button deleteProfile = new Button("Delete profile");
+                Button refreshRemote = new Button("Refresh");
+                Label connectionLabel = new Label(
+                        remoteConnection == null ? "Not connected" : "Connected");
+
                 connect.setOnAction(e -> connectRemote(profiles, connectionLabel));
                 disconnect.setOnAction(e -> {
                     if (remoteConnection != null) remoteConnection.close();
                     remoteConnection = null;
                     remoteMode = false;
                     ftpPane = null;
-                    connectionLabel.setText("Nicht verbunden");
-                    selectedFunction = "Keine";
-                    if (functionSelector != null) functionSelector.setValue("Keine");
+                    connectionLabel.setText("Not connected");
+                    selectedFunction = "None";
+                    if (functionSelector != null) functionSelector.setValue("None");
                     updateFunctionPanels();
                     refresh();
                 });
                 deleteProfile.setOnAction(e -> {
                     String name = profiles.getValue();
-                    if (name == null) { info("Bitte zuerst ein Profil auswählen."); return; }
+                    if (name == null) {
+                        info("Please select a profile first.");
+                        return;
+                    }
                     Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
-                            "Profil '" + name + "' wirklich löschen?", ButtonType.YES, ButtonType.NO);
+                            "Delete profile '" + name + "'?", ButtonType.YES, ButtonType.NO);
                     if (confirm.showAndWait().orElse(ButtonType.NO) == ButtonType.YES) {
                         Preferences store = remoteProfileStore();
                         String key = remoteProfileKey(name);
                         for (String suffix : List.of(".name", ".protocol", ".host", ".port",
-                                ".username", ".password", ".directory")) store.remove(key + suffix);
-                        try { store.flush(); } catch (java.util.prefs.BackingStoreException ex) {
-                            error("Profil konnte nicht gelöscht werden", new IOException(ex.getMessage()));
+                                ".username", ".password", ".directory")) {
+                            store.remove(key + suffix);
+                        }
+                        try {
+                            store.flush();
+                        } catch (java.util.prefs.BackingStoreException ex) {
+                            error("Could not delete profile", new IOException(ex.getMessage()));
                         }
                         loadRemoteProfileNames(profiles);
                     }
                 });
                 refreshRemote.setOnAction(e -> refresh());
-                functionPanel.getChildren().addAll(new Label("FTP / FTPS / SFTP:"), profiles,
+
+                functionOptionsPanel.getChildren().addAll(
+                        new Label("FTP / FTPS / SFTP:"), profiles,
                         connect, disconnect, deleteProfile, refreshRemote, connectionLabel);
             }
         }
-
         void activate() {
             if (leftPane != null) leftPane.getStyleClass().remove("active-pane");
             if (rightPane != null) rightPane.getStyleClass().remove("active-pane");
@@ -1791,17 +1809,18 @@ public class CsCommanderApp extends Application {
                 };
                 task.setOnSucceeded(e -> {
                     entries.clear();
-                    entries.add(new FileEntry(null, null, "..", true, 0, ""));
+                    entries.add(new FileEntry(null, null, "..", true, 0, "", 0L));
                     List<RemoteEntry> remoteItems = new ArrayList<>(task.getValue());
                     remoteItems.sort(Comparator.comparing(RemoteEntry::directory).reversed()
                             .thenComparing(RemoteEntry::name, String.CASE_INSENSITIVE_ORDER));
                     for (RemoteEntry item : remoteItems) {
                         entries.add(new FileEntry(null, item.path(), item.name(), item.directory(),
                                 item.size(), item.modifiedMillis() <= 0 ? "—" :
-                                dateFormat.format(java.time.Instant.ofEpochMilli(item.modifiedMillis()))));
+                                dateFormat.format(java.time.Instant.ofEpochMilli(item.modifiedMillis())),
+                                item.modifiedMillis()));
                     }
                     remoteDirectory = remoteConnection.currentDirectory();
-                    pathField.setText(remoteDirectory);
+                    updatePathFieldDisplay();
                     driveSelector.setDisable(true);
                     restoreParentFocusIfNeeded();
                     setStatus("FTP: " + remoteDirectory + " — " + entries.size() + " item(s)");
@@ -1814,7 +1833,7 @@ public class CsCommanderApp extends Application {
                 return;
             }
             entries.clear();
-            entries.add(new FileEntry(null, null, "..", true, 0, ""));
+            entries.add(new FileEntry(null, null, "..", true, 0, "", 0L));
             try (var stream = Files.list(currentDirectory)) {
                 List<Path> paths = stream
                         .filter(p -> showHidden || !p.getFileName().toString().startsWith("."))
@@ -1824,12 +1843,14 @@ public class CsCommanderApp extends Application {
                 for (Path path : paths) {
                     try {
                         boolean directory = Files.isDirectory(path);
+                        long modifiedMillis = Files.getLastModifiedTime(path).toMillis();
                         entries.add(new FileEntry(path, null, path.getFileName().toString(), directory,
                                 directory ? 0 : Files.size(path),
-                                dateFormat.format(Files.getLastModifiedTime(path).toInstant())));
+                                dateFormat.format(java.time.Instant.ofEpochMilli(modifiedMillis)),
+                                modifiedMillis));
                     } catch (IOException ignored) { }
                 }
-                pathField.setText(currentDirectory.toString());
+                updatePathFieldDisplay();
                 driveSelector.setDisable(false);
                 updateDriveSelection();
                 restoreParentFocusIfNeeded();
@@ -1854,6 +1875,44 @@ public class CsCommanderApp extends Application {
             updateDriveSelection();
         }
 
+        private void updatePathFieldDisplay() {
+            if (pathField == null) return;
+
+            String fullPath = remoteMode ? remoteDirectory : currentDirectory.toString();
+
+            if (pathField.isFocused()) {
+                pathField.setText(fullPath);
+                return;
+            }
+
+            pathField.setText(shortenPathForDisplay(fullPath));
+        }
+
+        private String shortenPathForDisplay(String fullPath) {
+            if (fullPath == null || fullPath.isEmpty()) return "";
+
+            double availableWidth = pathField.getWidth() - 20;
+            if (availableWidth <= 0) return fullPath;
+
+            javafx.scene.text.Text measurement = new javafx.scene.text.Text();
+            measurement.setFont(pathField.getFont());
+
+            if (textFits(fullPath, availableWidth, measurement)) return fullPath;
+
+            String shortened = fullPath;
+
+            while (!shortened.isEmpty()
+                    && !textFits(".." + shortened, availableWidth, measurement)) {
+                shortened = shortened.substring(1);
+            }
+
+            return ".." + shortened;
+        }
+        private boolean textFits(String value, double availableWidth,
+                                 javafx.scene.text.Text measurement) {
+            measurement.setText(value);
+            return measurement.getLayoutBounds().getWidth() <= availableWidth;
+        }
         private void updateDriveSelection() {
             if (remoteMode || currentDirectory == null) {
                 driveSelector.getSelectionModel().clearSelection();
@@ -2034,7 +2093,8 @@ public class CsCommanderApp extends Application {
     }
 
     private record FileEntry(Path path, String remotePath, String name,
-                             boolean directory, long size, String modified) {
+                             boolean directory, long size, String modified,
+                             long modifiedMillis) {
         boolean remote() { return remotePath != null; }
         boolean isParent() { return path == null && remotePath == null && "..".equals(name); }
         String displayName() { return (directory ? "▸  " : "    ") + name; }
