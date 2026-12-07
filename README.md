@@ -24,6 +24,7 @@ The `feature/ftp-ftps-sftp` branch contains the following working implementation
 - Rename and file properties from the context menu
 - Hidden-file visibility toggle and live filename filter per panel
 - ZIP archive creation and extraction with path traversal protection
+- Browse ZIP, RAR, ISO, TAR, 7z and other supported archives in the current pane as virtual folders
 - Folder icons and distinct blue folder names
 
 ### FTP / FTPS / SFTP
@@ -89,14 +90,14 @@ The package includes its own Java runtime and JavaFX libraries. Use the package 
 - Transfer progress currently advances by completed items, not by bytes within a large file.
 - Transfer cancellation and a persistent transfer queue are not yet implemented.
 - FTP profiles are stored locally; password encryption and a dedicated credential manager remain future work.
-- SMB, WebDAV, cloud providers, full-content search, archive browsing, RAR support, text editor, media player and advanced customization are not implemented yet.
+- SMB, WebDAV, cloud providers, text editor, media player and advanced customization are not implemented yet.
 - Runtime behavior against different FTP/SFTP servers still requires broader real-server testing.
 
 ## Roadmap
 
 1. Strengthen file operations, transfer error handling, progress and cancellation.
 2. Add bookmarks, navigation history, sorting and richer filters.
-3. Add archive browsing and additional archive formats where licensing permits.
+3. Expand archive writing and archive-to-pane transfers.
 4. Add SMB and WebDAV providers.
 5. Add cloud integrations and device transfer.
 6. Add a text editor and media player.

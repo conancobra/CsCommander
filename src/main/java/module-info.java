@@ -5,6 +5,7 @@ module com.cscommander {
     requires com.sun.jna;
     requires org.apache.commons.net;
     requires com.hierynomus.sshj;
+    requires arcana;
 
     exports com.cscommander;
 }

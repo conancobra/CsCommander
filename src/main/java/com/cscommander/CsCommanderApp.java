@@ -8,6 +8,7 @@ import com.cscommander.net.RemoteConnectionService.Protocol;
 import com.cscommander.net.RemoteConnectionService.RemoteEntry;
 import com.cscommander.fs.MultiRenameService;
 import com.cscommander.fs.FileSearchService;
+import com.cscommander.archive.ArchiveService;
 import javafx.animation.PauseTransition;
 import javafx.util.Duration;
 import javafx.beans.property.ReadOnlyStringWrapper;
@@ -50,6 +51,7 @@ public class CsCommanderApp extends Application {
     private String selectedFunction = "None";
     private ComboBox<String> functionSelector;
     private final HBox functionOptionsPanel = new HBox(8);
+    private final HBox archiveActionPanel = new HBox(8);
     private Label status;
     private final DateTimeFormatter dateFormat =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
@@ -207,12 +209,20 @@ public class CsCommanderApp extends Application {
 
         functionOptionsPanel.setAlignment(Pos.CENTER_LEFT);
         functionOptionsPanel.setPadding(new Insets(0, 0, 0, 10));
+        archiveActionPanel.setAlignment(Pos.CENTER_RIGHT);
+        Button archiveCopy = button("Copy to other pane", e -> copyArchiveSelectionToOtherPane());
+        Button archiveExtract = button("Extract…", e -> extractArchiveSelection());
+        archiveActionPanel.getChildren().addAll(archiveCopy, archiveExtract);
+        archiveActionPanel.setVisible(false);
+        archiveActionPanel.setManaged(false);
 
         HBox bar = new HBox(10, label, selector,
-                new Separator(javafx.geometry.Orientation.VERTICAL), functionOptionsPanel);
+                new Separator(javafx.geometry.Orientation.VERTICAL), functionOptionsPanel,
+                archiveActionPanel);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.setPadding(new Insets(5, 10, 5, 10));
         HBox.setHgrow(functionOptionsPanel, Priority.ALWAYS);
+        HBox.setHgrow(archiveActionPanel, Priority.NEVER);
         bar.getStyleClass().add("toolbar");
         return bar;
     }
@@ -222,6 +232,9 @@ public class CsCommanderApp extends Application {
         FilePane panelOwner = "FTP / SFTP".equals(selectedFunction) && ftpPane != null
                 ? ftpPane : activePane;
         panelOwner.showFunctionPanel(selectedFunction);
+        boolean archiveVisible = activePane.isBrowsingArchive();
+        archiveActionPanel.setVisible(archiveVisible);
+        archiveActionPanel.setManaged(archiveVisible);
     }
     private HBox buildStatusBar() {
         status = new Label("Ready");
@@ -328,8 +341,81 @@ public class CsCommanderApp extends Application {
         worker.start();
     }
 
-    private void copySelected() { transfer(false); }
-    private void moveSelected() { transfer(true); }
+    private void copySelected() {
+        if (activePane.isBrowsingArchive()) copyArchiveSelectionToOtherPane();
+        else transfer(false);
+    }
+    private void moveSelected() {
+        if (activePane.isBrowsingArchive()) {
+            info("Archive contents are read-only. Use Copy or Extract.");
+            return;
+        }
+        transfer(true);
+    }
+
+    private void copyArchiveSelectionToOtherPane() {
+        FilePane target = activePane == leftPane ? rightPane : leftPane;
+        if (target.remoteMode || target.isBrowsingArchive()) {
+            info("Choose a local folder in the other pane as the copy destination.");
+            return;
+        }
+        extractArchiveSelection(target, target.currentDirectory);
+    }
+
+    private void extractArchiveSelection() {
+        if (!activePane.isBrowsingArchive()) return;
+        DirectoryChooser chooser = new DirectoryChooser();
+        chooser.setTitle("Choose extraction destination");
+        chooser.setInitialDirectory(activePane.currentDirectory.toFile());
+        java.io.File selected = chooser.showDialog(activePane.getScene().getWindow());
+        if (selected != null) extractArchiveSelection(activePane, selected.toPath());
+    }
+
+    private void extractArchiveSelection(FilePane targetPane, Path targetDirectory) {
+        FilePane sourcePane = activePane;
+        List<FileEntry> selected = sourcePane.selectedEntries().stream()
+                .filter(item -> item.archive() && !item.isParent()).toList();
+        if (selected.isEmpty()) { info("Select one or more items inside the archive first."); return; }
+        Path archive = sourcePane.archiveFile();
+        List<String> entryPaths = selected.stream().map(FileEntry::archiveEntryPath).toList();
+        Set<String> names = new HashSet<>();
+        List<Path> conflicts = new ArrayList<>();
+        for (String entryPath : entryPaths) {
+            String name = entryPath.substring(entryPath.lastIndexOf('/') + 1);
+            if (!names.add(name.toLowerCase(Locale.ROOT))) {
+                info("The selection contains different items with the same name: " + name);
+                return;
+            }
+            Path destination = targetDirectory.resolve(name).normalize();
+            if (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) conflicts.add(destination);
+        }
+        boolean replaceExisting = false;
+        if (!conflicts.isEmpty()) {
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                    conflicts.size() + " destination item(s) already exist. Replace them?",
+                    ButtonType.YES, ButtonType.NO);
+            confirm.setHeaderText("Destination already contains matching names");
+            if (confirm.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) return;
+            replaceExisting = true;
+        }
+        boolean replace = replaceExisting;
+        Task<Void> task = new Task<>() {
+            @Override protected Void call() throws Exception {
+                ArchiveService.extractSelection(archive, entryPaths, targetDirectory, replace);
+                return null;
+            }
+        };
+        task.setOnSucceeded(event -> {
+            targetPane.refresh();
+            setStatus("Copied " + selected.size() + " archive item(s) to " + targetDirectory);
+        });
+        task.setOnFailed(event -> error("Archive extraction failed", new IOException(
+                String.valueOf(task.getException() == null ? "Unknown error" : task.getException().getMessage()))));
+        Thread worker = new Thread(task, "archive-extract-selection");
+        worker.setDaemon(true);
+        worker.start();
+        setStatus("Extracting " + selected.size() + " archive item(s)…");
+    }
 
     private void packSelected(Stage stage) {
         if (activePane.remoteMode) { info("ZIP archives can currently only be created from local files."); return; }
@@ -350,6 +436,10 @@ public class CsCommanderApp extends Application {
     }
 
     private void extractSelected(Stage stage) {
+        if (activePane.isBrowsingArchive()) {
+            extractArchiveSelection();
+            return;
+        }
         if (activePane.remoteMode) { info("ZIP extraction is currently available only for local files."); return; }
         List<Path> selected = activePane.selectedPaths();
         if (selected.size() != 1 || !selected.get(0).getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip")) {
@@ -1280,6 +1370,10 @@ public class CsCommanderApp extends Application {
     }
 
     private void deleteSelected() {
+        if (activePane.isBrowsingArchive()) {
+            info("Archive contents are read-only. Use Copy or Extract.");
+            return;
+        }
         if (activePane.remoteMode) {
             List<FileEntry> selected = activePane.selectedEntries();
             if (selected.isEmpty()) { info("Select a remote file or folder first."); return; }
@@ -1554,6 +1648,10 @@ public class CsCommanderApp extends Application {
     }
 
     private void createFolder() {
+        if (activePane.isBrowsingArchive()) {
+            info("Folders cannot be created inside a read-only archive.");
+            return;
+        }
         TextInputDialog dialog = new TextInputDialog("New folder");
         dialog.setHeaderText(activePane.remoteMode
                 ? "Create folder in " + activePane.remoteDirectory
@@ -1662,9 +1760,16 @@ public class CsCommanderApp extends Application {
         private RemoteConnectionService remoteConnection;
         private boolean remoteMode;
         private String remoteDirectory = "/";
+        private Path archivePath;
+        private String archiveDirectory = "";
+        private ArchiveService.ArchiveIndex archiveIndex;
+        private Task<ArchiveService.ArchiveIndex> archiveLoadTask;
+        private boolean archiveTemporary;
+        private final Deque<ArchiveState> archiveHistory = new ArrayDeque<>();
         private final TextField pathField = new TextField();
         private final ComboBox<DriveEntry> driveSelector = new ComboBox<>();
         private final TableView<FileEntry> table = new TableView<>();
+        private final Button browseButton = new Button("…");
 
         private final ObservableList<FileEntry> entries = FXCollections.observableArrayList();
         private final FilteredList<FileEntry> filteredEntries = new FilteredList<>(entries, item -> true);
@@ -1674,6 +1779,7 @@ public class CsCommanderApp extends Application {
         private boolean focusParentAfterRefresh;
         private final Set<Path> markedPaths = new LinkedHashSet<>();
         private final Set<String> markedRemotePaths = new LinkedHashSet<>();
+        private final Set<String> markedArchivePaths = new LinkedHashSet<>();
 
         FilePane(Path start) {
             currentDirectory = start;
@@ -1693,9 +1799,8 @@ public class CsCommanderApp extends Application {
             Button up = new Button("↑");
             up.setTooltip(new Tooltip("Parent directory (Backspace)"));
             up.setOnAction(e -> goParent());
-            Button browse = new Button("…");
-            browse.setTooltip(new Tooltip("Choose directory"));
-            browse.setOnAction(e -> chooseDirectory());
+            browseButton.setTooltip(new Tooltip("Choose directory"));
+            browseButton.setOnAction(e -> chooseDirectory());
             Button reload = new Button("↻");
             reload.setTooltip(new Tooltip("Refresh directory"));
             reload.setOnAction(e -> refresh());
@@ -1707,7 +1812,7 @@ public class CsCommanderApp extends Application {
                         item.isParent() || query.isEmpty() || item.displayName().toLowerCase(Locale.ROOT).contains(query));
             });
 
-            HBox pathBar = new HBox(6, driveSelector, pathField, up, browse, reload, filterField);
+            HBox pathBar = new HBox(6, driveSelector, pathField, up, browseButton, reload, filterField);
             pathBar.setAlignment(Pos.CENTER_LEFT);
             pathBar.setPadding(new Insets(8));
             HBox.setHgrow(pathField, Priority.ALWAYS);
@@ -1852,7 +1957,8 @@ public class CsCommanderApp extends Application {
             pathField.focusedProperty().addListener((obs, oldValue, focused) -> updatePathFieldDisplay());
             pathField.widthProperty().addListener((obs, oldValue, newValue) -> updatePathFieldDisplay());
             pathField.setOnAction(e -> {
-                if (remoteMode) { remoteDirectory = pathField.getText().trim(); refresh(); }
+                if (isBrowsingArchive()) updatePathFieldDisplay();
+                else if (remoteMode) { remoteDirectory = pathField.getText().trim(); refresh(); }
                 else navigate(Path.of(pathField.getText()));
             });
             setOnMousePressed(e -> activate());
@@ -2040,9 +2146,71 @@ public class CsCommanderApp extends Application {
             if (!getStyleClass().contains("active-pane")) getStyleClass().add("active-pane");
             activePane = this;
             updateFunctionPanels();
-            setStatus("Active: " + (remoteMode ? remoteDirectory : currentDirectory));
+            setStatus("Active: " + (isBrowsingArchive() ? archiveDisplayPath()
+                    : remoteMode ? remoteDirectory : currentDirectory));
         }
         void focusList() { table.requestFocus(); }
+
+        boolean isBrowsingArchive() { return archivePath != null; }
+        Path archiveFile() { return archivePath; }
+
+        private String archiveDisplayPath() {
+            return archivePath + (archiveDirectory.isEmpty() ? "" : "/" + archiveDirectory);
+        }
+
+        private void enterArchive(Path path, boolean temporary) {
+            if (archiveLoadTask != null && !archiveLoadTask.isDone()) archiveLoadTask.cancel();
+            if (isBrowsingArchive()) {
+                archiveHistory.push(new ArchiveState(archivePath, archiveIndex,
+                        archiveDirectory, archiveTemporary));
+            }
+            archivePath = path.toAbsolutePath().normalize();
+            archiveDirectory = "";
+            archiveIndex = null;
+            archiveTemporary = temporary;
+            archiveLoadTask = null;
+            markedArchivePaths.clear();
+            markedPaths.clear();
+            markedRemotePaths.clear();
+            filterField.clear();
+            refresh();
+            activate();
+        }
+
+        private void leaveArchive() {
+            if (!archiveDirectory.isEmpty()) {
+                int slash = archiveDirectory.lastIndexOf('/');
+                archiveDirectory = slash < 0 ? "" : archiveDirectory.substring(0, slash);
+                markedArchivePaths.clear();
+                refresh();
+                return;
+            }
+            if (archiveLoadTask != null && !archiveLoadTask.isDone()) archiveLoadTask.cancel();
+            deleteTemporaryArchive(archivePath, archiveTemporary);
+            if (!archiveHistory.isEmpty()) {
+                ArchiveState previous = archiveHistory.pop();
+                archivePath = previous.path();
+                archiveIndex = previous.index();
+                archiveDirectory = previous.directory();
+                archiveTemporary = previous.temporary();
+            } else {
+                archivePath = null;
+                archiveIndex = null;
+                archiveDirectory = "";
+                archiveTemporary = false;
+            }
+            archiveLoadTask = null;
+            markedArchivePaths.clear();
+            markedRemotePaths.clear();
+            refresh();
+            activate();
+        }
+
+        private void deleteTemporaryArchive(Path path, boolean temporary) {
+            if (!temporary || path == null) return;
+            try { Files.deleteIfExists(path); }
+            catch (IOException ignored) { path.toFile().deleteOnExit(); }
+        }
 
         void refresh() {
             if (remoteMode && remoteConnection != null) {
@@ -2053,12 +2221,12 @@ public class CsCommanderApp extends Application {
                 };
                 task.setOnSucceeded(e -> {
                     entries.clear();
-                    entries.add(new FileEntry(null, null, "..", true, 0, "", 0L));
+                    entries.add(new FileEntry(null, null, null, "..", true, 0, "", 0L));
                     List<RemoteEntry> remoteItems = new ArrayList<>(task.getValue());
                     remoteItems.sort(Comparator.comparing(RemoteEntry::directory).reversed()
                             .thenComparing(RemoteEntry::name, String.CASE_INSENSITIVE_ORDER));
                     for (RemoteEntry item : remoteItems) {
-                        entries.add(new FileEntry(null, item.path(), item.name(), item.directory(),
+                        entries.add(new FileEntry(null, item.path(), null, item.name(), item.directory(),
                                 item.size(), item.modifiedMillis() <= 0 ? "—" :
                                 dateFormat.format(java.time.Instant.ofEpochMilli(item.modifiedMillis())),
                                 item.modifiedMillis()));
@@ -2076,8 +2244,53 @@ public class CsCommanderApp extends Application {
                 worker.start();
                 return;
             }
+            if (isBrowsingArchive()) {
+                entries.clear();
+                entries.add(new FileEntry(null, null, null, "..", true, 0, "", 0L));
+                driveSelector.setDisable(true);
+                browseButton.setDisable(true);
+                pathField.setEditable(false);
+                updatePathFieldDisplay();
+                if (archiveIndex != null) {
+                    for (ArchiveService.BrowsableEntry item : archiveIndex.listChildren(archiveDirectory)) {
+                        entries.add(new FileEntry(null, null, item.path(), item.name(), item.directory(),
+                                item.size(), "—", 0L));
+                    }
+                    setStatus("Archive: " + archivePath.getFileName()
+                            + (archiveDirectory.isEmpty() ? "" : " / " + archiveDirectory));
+                    restoreParentFocusIfNeeded();
+                    return;
+                }
+                if (archiveLoadTask == null || archiveLoadTask.isDone()) {
+                    Path loadingArchive = archivePath;
+                    Task<ArchiveService.ArchiveIndex> task = new Task<>() {
+                        @Override protected ArchiveService.ArchiveIndex call() throws Exception {
+                            return ArchiveService.openForBrowsing(loadingArchive);
+                        }
+                    };
+                    archiveLoadTask = task;
+                    task.setOnSucceeded(event -> {
+                        if (archiveLoadTask != task || !Objects.equals(archivePath, loadingArchive)) return;
+                        archiveIndex = task.getValue();
+                        archiveLoadTask = null;
+                        refresh();
+                    });
+                    task.setOnFailed(event -> {
+                        if (archiveLoadTask != task || !Objects.equals(archivePath, loadingArchive)) return;
+                        Throwable failure = task.getException();
+                        archiveLoadTask = null;
+                        error("Could not read archive", new IOException(
+                                String.valueOf(failure == null ? "Unknown error" : failure.getMessage())));
+                    });
+                    Thread worker = new Thread(task, "archive-index");
+                    worker.setDaemon(true);
+                    worker.start();
+                    setStatus("Reading archive " + archivePath.getFileName() + "…");
+                }
+                return;
+            }
             entries.clear();
-            entries.add(new FileEntry(null, null, "..", true, 0, "", 0L));
+            entries.add(new FileEntry(null, null, null, "..", true, 0, "", 0L));
             try (var stream = Files.list(currentDirectory)) {
                 List<Path> paths = stream
                         .filter(p -> showHidden || !p.getFileName().toString().startsWith("."))
@@ -2088,7 +2301,7 @@ public class CsCommanderApp extends Application {
                     try {
                         boolean directory = Files.isDirectory(path);
                         long modifiedMillis = Files.getLastModifiedTime(path).toMillis();
-                        entries.add(new FileEntry(path, null, path.getFileName().toString(), directory,
+                        entries.add(new FileEntry(path, null, null, path.getFileName().toString(), directory,
                                 directory ? 0 : Files.size(path),
                                 dateFormat.format(java.time.Instant.ofEpochMilli(modifiedMillis)),
                                 modifiedMillis));
@@ -2096,6 +2309,8 @@ public class CsCommanderApp extends Application {
                 }
                 updatePathFieldDisplay();
                 driveSelector.setDisable(false);
+                browseButton.setDisable(false);
+                pathField.setEditable(true);
                 updateDriveSelection();
                 restoreParentFocusIfNeeded();
             } catch (IOException ex) { error("Cannot read directory", ex); }
@@ -2122,7 +2337,8 @@ public class CsCommanderApp extends Application {
         private void updatePathFieldDisplay() {
             if (pathField == null) return;
 
-            String fullPath = remoteMode ? remoteDirectory : currentDirectory.toString();
+            String fullPath = isBrowsingArchive() ? archiveDisplayPath()
+                    : remoteMode ? remoteDirectory : currentDirectory.toString();
 
             if (pathField.isFocused()) {
                 pathField.setText(fullPath);
@@ -2185,6 +2401,7 @@ public class CsCommanderApp extends Application {
         }
 
         void navigate(Path path) {
+            if (isBrowsingArchive()) return;
             Path normalized = path.toAbsolutePath().normalize();
             if (!Files.isDirectory(normalized)) { info("Directory does not exist: " + normalized); return; }
             currentDirectory = normalized;
@@ -2219,16 +2436,68 @@ public class CsCommanderApp extends Application {
 
         void open(Path path) {
             if (Files.isDirectory(path)) navigate(path);
+            else if (ArchiveService.isBrowsableArchive(path)) {
+                enterArchive(path, false);
+            }
             else {
                 try { java.awt.Desktop.getDesktop().open(path.toFile()); }
                 catch (Exception ex) { error("Cannot open file", ex); }
             }
         }
 
+        private void openArchiveEntry(FileEntry item) {
+            Path containingArchive = archivePath;
+            String name = item.name();
+            int dot = name.indexOf('.');
+            String suffix = dot < 0 ? ".tmp" : name.substring(dot);
+            if (suffix.length() > 32) suffix = ".tmp";
+            String temporarySuffix = suffix;
+            Task<Path> task = new Task<>() {
+                @Override protected Path call() throws Exception {
+                    Path extracted = Files.createTempFile("cscommander-archive-item-", temporarySuffix);
+                    extracted.toFile().deleteOnExit();
+                    try {
+                        ArchiveService.extractEntry(containingArchive, item.archiveEntryPath(), extracted);
+                        return extracted;
+                    } catch (Exception failure) {
+                        Files.deleteIfExists(extracted);
+                        throw failure;
+                    }
+                }
+            };
+            task.setOnSucceeded(event -> {
+                Path extracted = task.getValue();
+                if (!Objects.equals(archivePath, containingArchive)) {
+                    extracted.toFile().deleteOnExit();
+                    return;
+                }
+                if (ArchiveService.isBrowsableArchive(extracted)) {
+                    enterArchive(extracted, true);
+                } else {
+                    try { java.awt.Desktop.getDesktop().open(extracted.toFile()); }
+                    catch (Exception ex) { error("Cannot open archive item", ex); }
+                }
+            });
+            task.setOnFailed(event -> error("Cannot extract archive item", new IOException(
+                    String.valueOf(task.getException() == null ? "Unknown error" : task.getException().getMessage()))));
+            Thread worker = new Thread(task, "archive-item-open");
+            worker.setDaemon(true);
+            worker.start();
+            setStatus("Extracting " + name + " temporarily…");
+        }
+
         void openSelected() {
             FileEntry selected = table.getSelectionModel().getSelectedItem();
             if (selected == null) return;
             if (selected.isParent()) { goParent(); return; }
+            if (isBrowsingArchive()) {
+                if (selected.directory()) {
+                    archiveDirectory = selected.archiveEntryPath();
+                    markedArchivePaths.clear();
+                    refresh();
+                } else openArchiveEntry(selected);
+                return;
+            }
             if (remoteMode) {
                 if (selected.directory()) {
                     focusParentAfterRefresh = true;
@@ -2242,6 +2511,10 @@ public class CsCommanderApp extends Application {
         }
 
         void goParent() {
+            if (isBrowsingArchive()) {
+                leaveArchive();
+                return;
+            }
             if (remoteMode) {
                 if (!remoteDirectory.equals("/")) {
                     int end = remoteDirectory.endsWith("/") ? remoteDirectory.length() - 1 : remoteDirectory.length();
@@ -2260,6 +2533,7 @@ public class CsCommanderApp extends Application {
         }
 
         void chooseDirectory() {
+            if (isBrowsingArchive()) return;
             if (remoteMode) { info("Bei einer FTP-Verbindung bitte den Pfad oben direkt eingeben."); return; }
             DirectoryChooser chooser = new DirectoryChooser();
             chooser.setTitle("Choose directory");
@@ -2270,7 +2544,8 @@ public class CsCommanderApp extends Application {
 
         private boolean isMarked(FileEntry item) {
             if (item == null || item.isParent()) return false;
-            return item.remote() ? markedRemotePaths.contains(item.remotePath())
+            return item.archive() ? markedArchivePaths.contains(item.archiveEntryPath())
+                    : item.remote() ? markedRemotePaths.contains(item.remotePath())
                     : markedPaths.contains(item.path());
         }
 
@@ -2278,23 +2553,30 @@ public class CsCommanderApp extends Application {
             FileEntry focused = table.getFocusModel().getFocusedItem();
             if (focused == null) focused = table.getSelectionModel().getSelectedItem();
             if (focused == null || focused.isParent()) return;
-            if (focused.remote()) {
+            if (focused.archive()) {
+                if (!markedArchivePaths.add(focused.archiveEntryPath()))
+                    markedArchivePaths.remove(focused.archiveEntryPath());
+            } else if (focused.remote()) {
                 if (!markedRemotePaths.add(focused.remotePath())) markedRemotePaths.remove(focused.remotePath());
             } else {
                 if (!markedPaths.add(focused.path())) markedPaths.remove(focused.path());
             }
             table.refresh();
-            setStatus((markedPaths.size() + markedRemotePaths.size())
+            setStatus((markedPaths.size() + markedRemotePaths.size() + markedArchivePaths.size())
                     + " markierte Einträge — " + focused.name());
         }
 
         List<FileEntry> selectedEntries() {
+            if (isBrowsingArchive() && !markedArchivePaths.isEmpty()) {
+                return entries.stream().filter(item -> !item.isParent() && item.archive()
+                        && markedArchivePaths.contains(item.archiveEntryPath())).toList();
+            }
             if (remoteMode && !markedRemotePaths.isEmpty()) {
                 return entries.stream().filter(item -> !item.isParent() && item.remote()
                         && markedRemotePaths.contains(item.remotePath())).toList();
             }
             if (!remoteMode && !markedPaths.isEmpty()) {
-                return entries.stream().filter(item -> !item.isParent() && !item.remote()
+                return entries.stream().filter(item -> !item.isParent() && !item.remote() && !item.archive()
                         && markedPaths.contains(item.path())).toList();
             }
             List<FileEntry> selected = new ArrayList<>(table.getSelectionModel().getSelectedItems());
@@ -2305,13 +2587,17 @@ public class CsCommanderApp extends Application {
         }
 
         List<Path> selectedPaths() {
-            return selectedEntries().stream().filter(item -> !item.remote())
+            return selectedEntries().stream().filter(item -> !item.remote() && !item.archive())
                     .map(FileEntry::path).collect(Collectors.toList());
         }
 
         void renameSelected() {
             FileEntry selected = table.getSelectionModel().getSelectedItem();
             if (selected == null) return;
+            if (selected.archive()) {
+                info("Archive items are read-only. Use Copy or Extract.");
+                return;
+            }
             TextInputDialog dialog = new TextInputDialog(selected.name());
             dialog.setHeaderText("Rename item");
             dialog.setContentText("New name:");
@@ -2341,7 +2627,7 @@ public class CsCommanderApp extends Application {
 
         void showProperties() {
             FileEntry selected = table.getSelectionModel().getSelectedItem();
-            if (selected == null || remoteMode) return;
+            if (selected == null || remoteMode || selected.archive()) return;
             try {
                 String details = "Name: " + selected.path().getFileName()
                         + "\nPath: " + selected.path()
@@ -2359,13 +2645,19 @@ public class CsCommanderApp extends Application {
         @Override public String toString() { return label; }
     }
 
-    private record FileEntry(Path path, String remotePath, String name,
+    private record FileEntry(Path path, String remotePath, String archiveEntryPath, String name,
                              boolean directory, long size, String modified,
                              long modifiedMillis) {
         boolean remote() { return remotePath != null; }
-        boolean isParent() { return path == null && remotePath == null && "..".equals(name); }
+        boolean archive() { return archiveEntryPath != null; }
+        boolean isParent() {
+            return path == null && remotePath == null && archiveEntryPath == null && "..".equals(name);
+        }
         String displayName() { return (directory ? "▸  " : "    ") + name; }
     }
+
+    private record ArchiveState(Path path, ArchiveService.ArchiveIndex index,
+                                String directory, boolean temporary) {}
 
     private static String humanSize(long bytes) {
         if (bytes < 1024) return bytes + " B";
