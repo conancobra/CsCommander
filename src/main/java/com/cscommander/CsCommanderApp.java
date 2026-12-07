@@ -66,8 +66,7 @@ public class CsCommanderApp extends Application {
         VBox bottomArea = new VBox(buildTopBar(stage), buildFunctionSelector(), buildStatusBar());
         root.setBottom(bottomArea);
 
-        // Explicitly request the native Windows frame (title bar, system
-        // buttons and resize borders). This must be set before the Stage is shown.
+        // Use the standard JavaFX decorated window (title bar and resize borders).
         stage.initStyle(StageStyle.DECORATED);
         stage.setResizable(true);
 
@@ -127,7 +126,6 @@ public class CsCommanderApp extends Application {
         stage.heightProperty().addListener((obs, oldValue, newValue) -> saveNormalBounds.run());
         stage.maximizedProperty().addListener((obs, wasMaximized, isMaximized) -> {
             windowPrefs.putBoolean("maximized", isMaximized);
-            javafx.application.Platform.runLater(() -> WindowsWindowFrame.restore(stage));
             if (!isMaximized) javafx.application.Platform.runLater(saveNormalBounds);
         });
         stage.setOnCloseRequest(event -> {
@@ -152,12 +150,6 @@ public class CsCommanderApp extends Application {
             } catch (java.util.prefs.BackingStoreException ignored) { }
         });
 
-        // JavaFX creates the native HWND during show(). Reapply the standard
-        // Windows frame after creation and after its first native sizing pass.
-        javafx.application.Platform.runLater(() -> WindowsWindowFrame.restore(stage));
-        PauseTransition initialFrameRefresh = new PauseTransition(Duration.millis(500));
-        initialFrameRefresh.setOnFinished(event -> WindowsWindowFrame.restore(stage));
-        initialFrameRefresh.play();
         if (restoreMaximized) {
             javafx.application.Platform.runLater(() -> stage.setMaximized(true));
         }
