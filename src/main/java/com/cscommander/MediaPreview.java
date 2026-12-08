@@ -74,8 +74,17 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
             case "png", "jpg", "jpeg", "gif", "bmp" -> showImage();
             case "txt", "bat" -> showText();
             case "mp3", "m4a", "aac", "wav", "aif", "aiff" -> showAudio();
-            default -> showVideo();
+            case "mp4", "m4v", "mov", "fxm", "flv" -> showVideo();
+            default -> showUnsupported();
         }
+    }
+
+    private void showUnsupported() {
+        Label message = new Label("Für diesen Dateityp ist keine interne Vorschau verfügbar.\n"
+                + file.getFileName());
+        message.setWrapText(true);
+        message.getStyleClass().add("media-preview-message");
+        display.getChildren().setAll(message);
     }
 
     private HBox buildHeader() {

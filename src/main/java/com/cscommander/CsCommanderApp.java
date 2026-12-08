@@ -171,6 +171,12 @@ public class CsCommanderApp extends Application {
     }
 
     private HBox buildTopBar(Stage stage) {
+        Button view = button("F3  View", e -> {
+            if (activePane != null) activePane.viewSelected();
+        });
+        Button edit = button("F4  Edit", e -> {
+            if (activePane != null) activePane.editSelected();
+        });
         Button copy = button("F5  Copy", e -> copySelected());
         Button move = button("F6  Move", e -> moveSelected());
         Button mkdir = button("F7  New folder", e -> createFolder());
@@ -189,7 +195,8 @@ public class CsCommanderApp extends Application {
             activePane = leftPane;
             activePane.activate();
         });
-        HBox bar = new HBox(8, copy, move, mkdir, delete, pack, extract, multiRename, findFiles, refresh, swap);
+        HBox bar = new HBox(8, view, edit, copy, move, mkdir, delete, pack, extract,
+                multiRename, findFiles, refresh, swap);
         bar.setPadding(new Insets(10));
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("toolbar");
@@ -200,12 +207,6 @@ public class CsCommanderApp extends Application {
         Label label = new Label("Functions:");
         ComboBox<String> selector = new ComboBox<>(FXCollections.observableArrayList(
                 "None", "FTP / SFTP", "Directory Sync", "File Sync"));
-        Button view = button("F3  View", e -> {
-            if (activePane != null) activePane.viewSelected();
-        });
-        Button edit = button("F4  Edit", e -> {
-            if (activePane != null) activePane.editSelected();
-        });
         functionSelector = selector;
         selector.setValue("None");
         selector.setOnAction(e -> {
@@ -222,9 +223,7 @@ public class CsCommanderApp extends Application {
         archiveActionPanel.setVisible(false);
         archiveActionPanel.setManaged(false);
 
-        HBox bar = new HBox(10, label, selector, view, edit,
-                new Separator(javafx.geometry.Orientation.VERTICAL), functionOptionsPanel,
-                archiveActionPanel);
+        HBox bar = new HBox(10, label, selector, functionOptionsPanel, archiveActionPanel);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.setPadding(new Insets(5, 10, 5, 10));
         HBox.setHgrow(functionOptionsPanel, Priority.ALWAYS);
@@ -2612,12 +2611,7 @@ public class CsCommanderApp extends Application {
             if (file == null || !Files.isRegularFile(file)) return;
             FilePane other = this == leftPane ? rightPane : leftPane;
             other.closeMediaPreview();
-            if (MediaPreview.supports(file)) {
-                other.showMediaPreview(file);
-                return;
-            }
-            try { java.awt.Desktop.getDesktop().open(file.toFile()); }
-            catch (Exception ex) { error("Cannot view file", ex); }
+            other.showMediaPreview(file);
         }
 
         void editSelected() {
