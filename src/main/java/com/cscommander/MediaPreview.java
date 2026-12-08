@@ -57,7 +57,32 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
         String extension = extension(file);
         return extension.equals("pdf") || IMAGE_TYPES.contains(extension)
                 || VIDEO_TYPES.contains(extension) || AUDIO_TYPES.contains(extension)
-                || TEXT_TYPES.contains(extension);
+                || TEXT_TYPES.contains(extension) || isLikelyTextFile(file);
+    }
+
+    private static boolean isLikelyTextFile(Path file) {
+        try (InputStream input = Files.newInputStream(file)) {
+            byte[] sample = input.readNBytes(8192);
+            if (sample.length == 0) return true;
+
+            // UTF-16 files commonly contain zero bytes, but their byte-order
+            // marks identify them safely as text.
+            boolean utf16Bom = sample.length >= 2
+                    && (((sample[0] & 0xff) == 0xff && (sample[1] & 0xff) == 0xfe)
+                    || ((sample[0] & 0xff) == 0xfe && (sample[1] & 0xff) == 0xff));
+            if (utf16Bom) return true;
+
+            int controlBytes = 0;
+            for (byte value : sample) {
+                int current = value & 0xff;
+                if (current == 0) return false;
+                if (current < 0x20 && current != '\t' && current != '\n'
+                        && current != '\r' && current != '\f') controlBytes++;
+            }
+            return controlBytes * 100 <= sample.length;
+        } catch (IOException | SecurityException ignored) {
+            return false;
+        }
     }
 
     MediaPreview(Path file, Runnable closeAction) {
@@ -75,7 +100,10 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
             case "txt", "bat" -> showText();
             case "mp3", "m4a", "aac", "wav", "aif", "aiff" -> showAudio();
             case "mp4", "m4v", "mov", "fxm", "flv" -> showVideo();
-            default -> showUnsupported();
+            default -> {
+                if (isLikelyTextFile(file)) showText();
+                else showUnsupported();
+            }
         }
     }
 
