@@ -154,6 +154,15 @@
     -fx-background-color: #f8e38d;
     -fx-border-color: #e2c75e;
 }
+.toolbar .button.preview-toggle-active {
+    -fx-background-color: #69c98a;
+    -fx-border-color: #39975b;
+    -fx-text-fill: #111111;
+}
+.toolbar .button.preview-toggle-active:hover {
+    -fx-background-color: #82dda0;
+    -fx-border-color: #39975b;
+}
 .toolbar .button:pressed,
 .file-pane .button:pressed,
 .dialog-pane .button:pressed {

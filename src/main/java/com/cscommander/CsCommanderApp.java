@@ -46,6 +46,8 @@ public class CsCommanderApp extends Application {
     private FilePane leftPane;
     private FilePane rightPane;
     private FilePane activePane;
+    private boolean automaticPreviewEnabled = true;
+    private Button previewToggleButton;
     private FilePane ftpPane;
     private FilePane lastFtpPane;
     private String selectedFunction = "None";
@@ -171,9 +173,8 @@ public class CsCommanderApp extends Application {
     }
 
     private HBox buildTopBar(Stage stage) {
-        Button view = button("F3  View", e -> {
-            if (activePane != null) activePane.viewSelected();
-        });
+        previewToggleButton = button("F3  Preview", e -> toggleAutomaticPreview());
+        updatePreviewToggleAppearance();
         Button edit = button("F4  Edit", e -> {
             if (activePane != null) activePane.editSelected();
         });
@@ -201,6 +202,26 @@ public class CsCommanderApp extends Application {
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("toolbar");
         return bar;
+    }
+
+    private void toggleAutomaticPreview() {
+        automaticPreviewEnabled = !automaticPreviewEnabled;
+        updatePreviewToggleAppearance();
+        if (automaticPreviewEnabled) {
+            if (activePane != null) activePane.refreshSelectedMediaPreview();
+        } else {
+            leftPane.closeMediaPreview();
+            rightPane.closeMediaPreview();
+        }
+    }
+
+    private void updatePreviewToggleAppearance() {
+        if (previewToggleButton == null) return;
+        previewToggleButton.getStyleClass().remove("preview-toggle-active");
+        if (automaticPreviewEnabled) previewToggleButton.getStyleClass().add("preview-toggle-active");
+        previewToggleButton.setTooltip(new Tooltip(automaticPreviewEnabled
+                ? "Automatic content preview is on (F3)"
+                : "Automatic content preview is off (F3)"));
     }
 
     private HBox buildFunctionSelector() {
@@ -269,7 +290,7 @@ public class CsCommanderApp extends Application {
             event.consume();
         }
         else if (event.isAltDown() && event.getCode() == KeyCode.F7) { showFindFilesDialog(); event.consume(); }
-        else if (event.getCode() == KeyCode.F3 && activePane != null) { activePane.viewSelected(); event.consume(); }
+        else if (event.getCode() == KeyCode.F3 && activePane != null) { toggleAutomaticPreview(); event.consume(); }
         else if (event.getCode() == KeyCode.F4 && activePane != null) { activePane.editSelected(); event.consume(); }
         else if (event.getCode() == KeyCode.F5) { copySelected(); event.consume(); }
         else if (event.getCode() == KeyCode.F6) { moveSelected(); event.consume(); }
@@ -1960,7 +1981,7 @@ public class CsCommanderApp extends Application {
                 ContextMenu menu = new ContextMenu();
                 MenuItem open = new MenuItem("Open");
                 open.setOnAction(e -> openSelected());
-                MenuItem view = new MenuItem("View (F3)");
+                MenuItem view = new MenuItem("View in opposite pane");
                 view.setOnAction(e -> viewEntry(row.getItem()));
                 MenuItem edit = new MenuItem("Edit (F4)");
                 edit.setOnAction(e -> editEntry(row.getItem()));
@@ -2491,12 +2512,16 @@ public class CsCommanderApp extends Application {
         private void showSelectedMediaInOtherPane(FileEntry item) {
             if (this != leftPane && this != rightPane) return;
             FilePane other = this == leftPane ? rightPane : leftPane;
-            if (item == null || item.directory() || item.remote() || item.archive()
+            if (!automaticPreviewEnabled || item == null || item.directory() || item.remote() || item.archive()
                     || item.path() == null || !MediaPreview.supports(item.path())) {
                 other.closeMediaPreview();
                 return;
             }
             other.showMediaPreview(item.path());
+        }
+
+        void refreshSelectedMediaPreview() {
+            showSelectedMediaInOtherPane(table.getSelectionModel().getSelectedItem());
         }
 
         private void showMediaPreview(Path file) {
@@ -2590,10 +2615,6 @@ public class CsCommanderApp extends Application {
                 focusParentAfterRefresh = true;
                 navigate(selected.path());
             } else open(selected.path());
-        }
-
-        void viewSelected() {
-            viewEntry(table.getSelectionModel().getSelectedItem());
         }
 
         private void viewEntry(FileEntry selected) {

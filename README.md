@@ -18,7 +18,7 @@ The project is currently in beta.
 
 ### Previews
 
-Selecting a supported file displays it in the opposite panel. Use the button in the preview header to return to that panel's directory listing.
+Automatic preview is enabled by default and shows supported selected files in the opposite panel. Press F3 or click its green toolbar button to toggle automatic preview. Use the button in the preview header to return to that panel's directory listing.
 
 - Images: PNG, JPG, GIF, and BMP. Large images are fitted to the preview area; smaller images are shown at their native size.
 - PDF: page-by-page preview.
@@ -38,7 +38,7 @@ Selecting a supported file displays it in the opposite panel. Use the button in 
 
 | Shortcut | Action |
 | --- | --- |
-| F3 | View the selected file in the opposite panel |
+| F3 | Toggle automatic content preview (green when enabled) |
 | F4 | Edit the selected file with the system editor |
 | F5 | Copy to the other panel |
 | F6 | Move to the other panel |
