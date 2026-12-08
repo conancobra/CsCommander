@@ -1,13 +1,210 @@
-.root { -fx-font-family: "Segoe UI", "Arial", sans-serif; -fx-font-size: 13px; }
-.app-root { -fx-background-color: #f3f5f8; }
-.toolbar { -fx-background-color: #e6eaf0; -fx-border-color: transparent transparent #cbd2dc transparent; }
-.toolbar .button { -fx-background-radius: 4; -fx-padding: 8 13; }
-.file-pane { -fx-background-color: white; -fx-border-color: #cbd2dc; -fx-border-width: 1; }
-.pane-title { -fx-font-weight: bold; -fx-text-fill: #334155; -fx-padding: 0 8 0 2; }
-.file-pane .text-field { -fx-font-family: monospace; }
-.table-view { -fx-border-color: transparent; -fx-background-insets: 0; }
-.table-view .column-header-background { -fx-background-color: #edf1f6; }
-.file-pane .table-row-cell:selected { -fx-background-color: transparent; -fx-border-color: transparent; -fx-border-width: 1; -fx-text-background-color: #000000; }
-.file-pane.active-pane .table-row-cell:selected { -fx-background-color: #fff2a8; -fx-border-color: #000000; -fx-border-width: 1; -fx-text-background-color: #000000; }
-.statusbar { -fx-background-color: #e6eaf0; -fx-border-color: #cbd2dc transparent transparent transparent; }
+.root {
+    -fx-font-family: "Segoe UI", "Arial", sans-serif;
+    -fx-font-size: 13px;
+    -fx-base: #d7dadd;
+    -fx-background: #d7dadd;
+    -fx-control-inner-background: #e6e8ea;
+    -fx-control-inner-background-alt: #dfe2e4;
+    -fx-text-base-color: #22272d;
+    -fx-text-fill: #22272d;
+}
 
+/* Dark frame around the two work panes. */
+.app-root {
+    -fx-background-color: #292d32;
+    -fx-padding: 7;
+}
+.split-pane {
+    -fx-background-color: #292d32;
+    -fx-padding: 0;
+}
+.split-pane > .split-pane-divider {
+    -fx-background-color: #292d32;
+    -fx-padding: 0 4;
+}
+
+/* Slightly muted gray file panes with a darker edge. */
+.file-pane {
+    -fx-background-color: #d9dcdf;
+    -fx-border-color: #454b52;
+    -fx-border-width: 1;
+}
+.file-pane > .top {
+    -fx-background-color: #343a40;
+    -fx-border-color: transparent transparent #202429 transparent;
+}
+.file-pane > .top .label {
+    -fx-text-fill: #e3e6e9;
+}
+.file-pane .path-toolbar {
+    -fx-background-color: #343a40;
+    -fx-border-color: #202429;
+}
+.media-preview {
+    -fx-background-color: #d9dcdf;
+}
+.media-preview-toolbar,
+.media-preview-controls {
+    -fx-background-color: #343a40;
+    -fx-border-color: #202429;
+}
+.media-preview-toolbar .label,
+.media-preview-controls .label {
+    -fx-text-fill: #e3e6e9;
+}
+.media-preview-title {
+    -fx-font-weight: bold;
+}
+.media-preview-kind {
+    -fx-font-weight: bold;
+    -fx-text-fill: #f2d66d !important;
+}
+.media-preview-display {
+    -fx-background-color: #25292e;
+}
+.media-preview-text {
+    -fx-font-family: "Consolas", "Courier New", monospace;
+    -fx-font-size: 13px;
+    -fx-background-color: #e6e8ea;
+    -fx-text-fill: #22272d;
+}
+.media-preview-text .content {
+    -fx-background-color: #e6e8ea;
+}
+.media-preview-audio {
+    -fx-font-size: 28px;
+    -fx-text-fill: #e3e6e9;
+}
+.media-preview-error {
+    -fx-text-fill: #f2d66d;
+}
+.pane-title {
+    -fx-font-weight: bold;
+    -fx-text-fill: #30363c;
+    -fx-padding: 0 8 0 2;
+}
+.file-pane .text-field {
+    -fx-font-family: monospace;
+}
+
+.table-view {
+    -fx-border-color: transparent;
+    -fx-background-color: #e6e8ea;
+    -fx-background-insets: 0;
+}
+.table-view .column-header-background {
+    -fx-background-color: #c9cdd1;
+}
+.table-view .column-header,
+.table-view .filler {
+    -fx-background-color: #c9cdd1;
+    -fx-border-color: transparent #b5bbc1 #aeb4ba transparent;
+}
+.table-view .column-header .label {
+    -fx-text-fill: #30363c;
+    -fx-font-weight: bold;
+}
+.table-row-cell {
+    -fx-background-color: #e6e8ea;
+    -fx-border-color: transparent;
+}
+.table-row-cell:odd {
+    -fx-background-color: #dfe2e4;
+}
+.table-cell {
+    -fx-text-fill: #22272d;
+}
+.file-pane .table-row-cell:selected {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-border-width: 1;
+    -fx-text-background-color: #111111;
+}
+.file-pane.active-pane .table-row-cell:selected {
+    -fx-background-color: #f0df9b;
+    -fx-border-color: #59616a;
+    -fx-border-width: 1;
+    -fx-text-background-color: #111111;
+}
+
+/* Dark lower bars and matching slate buttons. */
+.toolbar,
+.statusbar {
+    -fx-background-color: #343a40;
+    -fx-border-color: #202429;
+}
+.toolbar .label,
+.statusbar .label {
+    -fx-text-fill: #e3e6e9;
+}
+.toolbar .button,
+.file-pane .button,
+.dialog-pane .button {
+    -fx-background-color: #f2d66d;
+    -fx-text-fill: #111111;
+    -fx-background-radius: 7;
+    -fx-border-color: #d3b64b;
+    -fx-border-radius: 7;
+    -fx-padding: 8 13;
+    -fx-cursor: hand;
+}
+.toolbar .button:hover,
+.file-pane .button:hover,
+.dialog-pane .button:hover {
+    -fx-background-color: #f8e38d;
+    -fx-border-color: #e2c75e;
+}
+.toolbar .button.preview-toggle-active {
+    -fx-background-color: #69c98a;
+    -fx-border-color: #39975b;
+    -fx-text-fill: #111111;
+}
+.toolbar .button.preview-toggle-active:hover {
+    -fx-background-color: #82dda0;
+    -fx-border-color: #39975b;
+}
+.toolbar .button:pressed,
+.file-pane .button:pressed,
+.dialog-pane .button:pressed {
+    -fx-background-color: #e1c451;
+}
+.toolbar .button:disabled,
+.file-pane .button:disabled,
+.dialog-pane .button:disabled {
+    -fx-background-color: #c8c4b1;
+    -fx-text-fill: #58554a;
+    -fx-opacity: 0.8;
+}
+
+.text-field,
+.combo-box,
+.combo-box-base,
+.text-area {
+    -fx-background-color: #f0f1f2;
+    -fx-text-fill: #22272d;
+    -fx-prompt-text-fill: #737b83;
+    -fx-border-color: #a7adb3;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-background-insets: 0;
+    -fx-padding: 5 9;
+}
+.text-field:focused,
+.combo-box:focused,
+.text-area:focused {
+    -fx-border-color: #667987;
+}
+.combo-box-base .arrow-button {
+    -fx-background-radius: 0 8 8 0;
+}
+.combo-box-popup > .list-view {
+    -fx-background-color: #f0f1f2;
+    -fx-background-radius: 8;
+    -fx-border-color: #a7adb3;
+    -fx-border-radius: 8;
+    -fx-padding: 3;
+}
+
+.statusbar {
+    -fx-border-color: #202429 transparent transparent transparent;
+}

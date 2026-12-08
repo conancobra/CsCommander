@@ -1,108 +1,89 @@
 # CsCommander
 
-CsCommander is a desktop file manager with a dual-pane workflow inspired by classic commander-style file managers. It is an independent project and is not affiliated with or endorsed by Ghisler Software.
+CsCommander is a Windows and Linux desktop file manager with two side-by-side file panels. It is an independent project and is not affiliated with or endorsed by Ghisler Software.
 
-## Technology
+The project is currently in beta.
 
-- Java 27
-- Maven 3.9+
-- JavaFX 27
-- JUnit 5
-- Modular Java application with a platform-specific runtime image
+## Features
 
-## Current development milestone
+### File management
 
-The `feature/ftp-ftps-sftp` branch contains the following working implementation:
+- Browse local folders in two independent panels.
+- Copy, move, rename, delete, and create folders.
+- Select multiple entries and mark items with Space.
+- Show hidden files and folders by default. Toggle their visibility from a file row's context menu.
+- Search for files by name and optional content; preview and apply batch renames.
+- Compare file contents and compare or synchronize directories.
+- Browse supported ZIP, RAR, ISO, TAR, 7z, and other archives inside the current panel.
 
-### Local file management
-- Two independent file panels with separate current paths
-- Directory navigation, parent navigation, direct path entry and directory chooser
-- File and folder listing with size and modification date
-- Multi-selection in both panels
-- Copy and move between local panels, including recursive folder operations
-- Permanent delete with confirmation and folder creation
-- Rename and file properties from the context menu
-- Hidden-file visibility toggle and live filename filter per panel
-- ZIP archive creation and extraction with path traversal protection
-- Browse ZIP, RAR, ISO, TAR, 7z and other supported archives in the current pane as virtual folders
-- Folder icons and distinct blue folder names
+### Previews
+
+Automatic preview is enabled by default and shows supported selected files in the opposite panel. Press F3 or click its green toolbar button to toggle automatic preview. Use the button in the preview header to return to that panel's directory listing.
+
+- Images: PNG, JPG, GIF, and BMP. Large images are fitted to the preview area; smaller images are shown at their native size.
+- PDF: page-by-page preview.
+- Text and batch files: read-only preview, limited to 2 MB per file.
+- Audio and video: manual playback controls. Playback does not start automatically. Supported formats depend on JavaFX and the available codecs.
 
 ### FTP / FTPS / SFTP
-- FTP, explicit FTPS and SFTP connections
-- Integrated remote browsing: the connected remote directory is displayed directly in one of the two file panels
-- Saved connection profiles for protocol, host, port, username, password and initial directory
-- Remote directory navigation, upload, download, folder creation, rename and recursive delete
-- Recursive folder transfers between local and remote panels
-- Visible transfer progress windows for local/remote transfers and folder synchronization
-- Local/remote directory comparison with selectable file synchronization in either direction
-- FTP controls remain attached to the pane displaying the remote files
-- SFTP host keys are checked against the user's OpenSSH `~/.ssh/known_hosts` file
 
-**Credential storage note:** Saved FTP profile passwords are currently stored in the operating system Java Preferences store without encryption. Do not save passwords on a shared or untrusted Windows account.
+- Browse FTP, explicit FTPS, and SFTP connections in either panel.
+- Upload and download files, and perform supported remote file operations.
+- Compare and synchronize a local directory with a remote directory.
+- Validate SFTP host keys using the user's OpenSSH `~/.ssh/known_hosts` file.
 
-### Keyboard shortcuts
-- F5: copy to the other panel
-- F6: move to the other panel
-- F7: create a folder
-- F8 / Delete: delete selected items
-- Alt+F7: search for files by name and optional content
-- Enter: open folder or file
-- Backspace: parent directory
-- Tab: switch active panel
-- Space: mark/unmark a local item
+**Credential storage:** Saved connection profile passwords are stored in the operating system's Java Preferences store without encryption. Avoid saving passwords on shared or untrusted Windows accounts.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| F3 | Toggle automatic content preview (green when enabled) |
+| F4 | Edit the selected file with the system editor |
+| F5 | Copy to the other panel |
+| F6 | Move to the other panel |
+| F7 | Create a folder |
+| F8 / Delete | Delete selected items |
+| Alt+F7 | Search for files |
+| Enter | Open the selected folder or file |
+| Backspace | Go to the parent folder |
+| Tab | Switch panels |
+| Space | Mark or unmark a local item |
 
 ## Build and run
 
-Requirements: JDK 27 and Maven 3.9 or newer.
+Requirements: JDK 27 and Maven 3.9 or newer. Run Maven commands from the project root, the directory containing `pom.xml`.
 
-Build and run tests:
+Build the project and run its tests:
 
 ```bash
 mvn --batch-mode clean verify
 ```
 
-Run directly from source:
+Run the application from source:
 
 ```bash
 mvn javafx:run
 ```
 
-Create a self-contained application image:
+## Download and install
 
-```bash
-mvn --batch-mode javafx:jlink
-```
+GitHub Actions builds x64 packages for Windows and Linux. Open the [Actions page](https://github.com/conancobra/CsCommander/actions), choose a successful **Build desktop applications** run, and download the artifact for your operating system.
 
-The application image is written to `target/CsCommander/`; the zipped runtime is written to `target/CsCommander-runtime.zip`.
+- **Windows installer:** open `installers/CsCommander-0.2.3.msi` from the downloaded artifact and follow the setup wizard.
+- **Windows app image:** run `CsCommander/CsCommander.exe` from the extracted artifact.
+- **Linux app image:** run `CsCommander/bin/CsCommander` from the extracted artifact.
 
-## Download a packaged application
+Each package includes its own Java runtime. The Windows installer is currently unsigned.
 
-GitHub Actions builds platform-specific application packages. Open the repository's **Actions** tab, select the latest successful **Build desktop applications** run, and download the artifact for your operating system. Extract the ZIP completely before starting the application.
+## Known limitations
 
-- Windows x64: start `CsCommander/bin/CsCommander.bat`
-- Linux x64: start `CsCommander/bin/CsCommander`
-
-The package includes its own Java runtime and JavaFX libraries. Use the package matching your operating system.
-
-## Known limitations and next development areas
-
-- Remote-to-remote transfers are not yet supported; one panel must be local.
-- Transfer progress currently advances by completed items, not by bytes within a large file.
-- Transfer cancellation and a persistent transfer queue are not yet implemented.
-- FTP profiles are stored locally; password encryption and a dedicated credential manager remain future work.
-- SMB, WebDAV, cloud providers, text editor, media player and advanced customization are not implemented yet.
-- Runtime behavior against different FTP/SFTP servers still requires broader real-server testing.
-
-## Roadmap
-
-1. Strengthen file operations, transfer error handling, progress and cancellation.
-2. Add bookmarks, navigation history, sorting and richer filters.
-3. Expand archive writing and archive-to-pane transfers.
-4. Add SMB and WebDAV providers.
-5. Add cloud integrations and device transfer.
-6. Add a text editor and media player.
-7. Improve customization, operating-system integration, automated tests and release hardening.
+- Remote-to-remote transfers are not supported; one panel must be local.
+- Transfer progress advances by completed items, not by bytes within a large file.
+- Transfer cancellation and a persistent transfer queue are not implemented yet.
+- SMB, WebDAV, cloud providers, and a built-in text editor are not implemented yet.
+- FTP/SFTP behavior still needs broader testing against real servers.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+CsCommander is distributed under the MIT License. See [LICENSE](LICENSE).
