@@ -23,8 +23,12 @@ import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.image.ImageView;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.*;
+import javafx.scene.media.Media;
+import javafx.scene.media.MediaPlayer;
+import javafx.scene.media.MediaView;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
@@ -55,10 +59,32 @@ public class CsCommanderApp extends Application {
     private final HBox functionOptionsPanel = new HBox(8);
     private final HBox archiveActionPanel = new HBox(8);
     private Label status;
+    private Stage mainStage;
+    private Stage introStage;
+    private MediaPlayer introPlayer;
+    private boolean introFinished;
+    private boolean mainReady;
+    private boolean restoreMaximizedOnShow;
     private final DateTimeFormatter dateFormat =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
 
     @Override public void start(Stage stage) {
+        mainStage = stage;
+        boolean introStarted = startIntroSplash();
+        if (!introStarted) introFinished = true;
+
+        if (introStarted) {
+            // Let the intro window paint (and the video start) before the
+            // JavaFX thread is busy assembling the main window.
+            PauseTransition delay = new PauseTransition(Duration.millis(250));
+            delay.setOnFinished(event -> buildMainWindow(stage));
+            delay.play();
+        } else {
+            buildMainWindow(stage);
+        }
+    }
+
+    private void buildMainWindow(Stage stage) {
         Preferences panePrefs = Preferences.userNodeForPackage(CsCommanderApp.class).node("directories");
         leftPane = new FilePane(restoreDirectory(panePrefs, "left"), panePrefs, "left");
         rightPane = new FilePane(restoreDirectory(panePrefs, "right"), panePrefs, "right");
@@ -112,9 +138,8 @@ public class CsCommanderApp extends Application {
         stage.setX(restoredX);
         stage.setY(restoredY);
         stage.setScene(scene);
-        // Start with the last usable normal bounds, then restore maximized state
-        // only after the native decorated window has been created.
-        stage.show();
+        // The window is revealed once the intro has finished (or immediately
+        // when no intro video is available); see revealMainWindowIfReady().
 
         // Persist normal bounds only while the window is not maximized, so the
         // maximized monitor dimensions never overwrite the user's normal size.
@@ -156,9 +181,7 @@ public class CsCommanderApp extends Application {
             } catch (java.util.prefs.BackingStoreException ignored) { }
         });
 
-        if (restoreMaximized) {
-            javafx.application.Platform.runLater(() -> stage.setMaximized(true));
-        }
+        restoreMaximizedOnShow = restoreMaximized;
 
         // On startup, place the cursor on the parent-directory entry
         // in the left pane, ready for immediate keyboard navigation.
@@ -166,10 +189,131 @@ public class CsCommanderApp extends Application {
         rightPane.focusParentAfterRefresh = true;
         refreshBoth();
         leftPane.activate();
+        mainReady = true;
+        revealMainWindowIfReady();
+    }
+
+    /**
+     * Plays the intro video on a small splash window while the main window is
+     * being built. Returns {@code true} when a video is actually playing.
+     */
+    private boolean startIntroSplash() {
+        Path video = resolveIntroVideo();
+        if (video == null) return false;
+        try {
+            Media media = new Media(video.toUri().toString());
+            MediaPlayer player = new MediaPlayer(media);
+            MediaView view = new MediaView(player);
+            view.setPreserveRatio(true);
+            double width = 960;
+            double height = 540;
+            view.setFitWidth(width);
+            view.setFitHeight(height);
+
+            StackPane root = new StackPane(view);
+            root.setStyle("-fx-background-color: black;");
+            Scene scene = new Scene(root, width, height);
+            scene.setOnMouseClicked(event -> finishIntro());
+            scene.setOnKeyPressed(event -> finishIntro());
+
+            Stage splash = new Stage(StageStyle.UNDECORATED);
+            splash.setTitle("CsCommander");
+            splash.setAlwaysOnTop(true);
+            splash.setScene(scene);
+            javafx.geometry.Rectangle2D bounds = Screen.getPrimary().getVisualBounds();
+            splash.setX(bounds.getMinX() + (bounds.getWidth() - width) / 2);
+            splash.setY(bounds.getMinY() + (bounds.getHeight() - height) / 2);
+
+            player.setOnEndOfMedia(this::finishIntro);
+            player.setOnError(() -> {
+                MediaPlayer failedPlayer = introPlayer;
+                System.err.println("Intro video could not be played: "
+                        + (failedPlayer == null || failedPlayer.getError() == null
+                                ? "unknown error" : failedPlayer.getError().getMessage()));
+                finishIntro();
+            });
+
+            introPlayer = player;
+            introStage = splash;
+            splash.show();
+            player.play();
+            return true;
+        } catch (RuntimeException ex) {
+            System.err.println("Intro video could not be opened: " + ex.getMessage());
+            return false;
+        }
+    }
+
+    /** Skips the intro and reveals the main window as soon as it is ready. */
+    private void finishIntro() {
+        if (introFinished) return;
+        introFinished = true;
+        revealMainWindowIfReady();
+    }
+
+    private void revealMainWindowIfReady() {
+        if (!introFinished || !mainReady || mainStage == null || mainStage.isShowing()) return;
+        if (introPlayer != null) {
+            introPlayer.stop();
+            introPlayer.dispose();
+            introPlayer = null;
+        }
+        if (introStage != null) {
+            introStage.close();
+            introStage = null;
+        }
+        mainStage.show();
+        if (restoreMaximizedOnShow) {
+            javafx.application.Platform.runLater(() -> mainStage.setMaximized(true));
+        }
         javafx.application.Platform.runLater(() -> {
             leftPane.restoreParentFocusIfNeeded();
             leftPane.focusList();
         });
+    }
+
+    /**
+     * Finds the intro video. A path passed with {@code -Dcscommander.intro=...}
+     * wins, followed by an {@code intro.mp4} next to the running application.
+     * Finally the copy bundled in the application resources is extracted to a
+     * temporary file so it can be played even from inside a jar.
+     */
+    private Path resolveIntroVideo() {
+        String override = System.getProperty("cscommander.intro");
+        if (override != null && !override.isBlank()) {
+            Path path = Path.of(override);
+            if (Files.isRegularFile(path)) return path;
+        }
+
+        List<Path> candidates = new ArrayList<>();
+        candidates.add(Path.of(System.getProperty("user.dir", "."), "intro.mp4"));
+        try {
+            Path codeSource = Path.of(CsCommanderApp.class.getProtectionDomain()
+                    .getCodeSource().getLocation().toURI());
+            Path directory = Files.isDirectory(codeSource) ? codeSource : codeSource.getParent();
+            if (directory != null) candidates.add(directory.resolve("intro.mp4"));
+        } catch (Exception ignored) {
+        }
+        for (Path candidate : candidates) {
+            if (Files.isRegularFile(candidate)) return candidate;
+        }
+
+        java.net.URL resource = getClass().getResource("/intro.mp4");
+        if (resource == null) return null;
+        try {
+            if ("file".equalsIgnoreCase(resource.getProtocol())) {
+                return Path.of(resource.toURI());
+            }
+            Path temp = Files.createTempFile("cscommander-intro", ".mp4");
+            temp.toFile().deleteOnExit();
+            try (var input = resource.openStream()) {
+                Files.copy(input, temp, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            return temp;
+        } catch (Exception ex) {
+            System.err.println("Bundled intro video could not be read: " + ex.getMessage());
+            return null;
+        }
     }
 
     private HBox buildTopBar(Stage stage) {
@@ -1856,12 +2000,15 @@ public class CsCommanderApp extends Application {
             TableColumn<FileEntry, String> name = new TableColumn<>("Name");
             name.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().name()));
             name.setCellFactory(column -> new TableCell<>() {
-                private final Label folderIcon = new Label("📁");
+                private final ImageView entryIcon = new ImageView();
                 private final Label itemName = new Label();
-                private final HBox content = new HBox(7, folderIcon, itemName);
+                private final HBox content = new HBox(7, entryIcon, itemName);
                 {
                     content.setAlignment(Pos.CENTER_LEFT);
-                    folderIcon.setStyle("-fx-font-size: 12px;");
+                    entryIcon.setFitWidth(16);
+                    entryIcon.setFitHeight(16);
+                    entryIcon.setPreserveRatio(true);
+                    entryIcon.setSmooth(true);
                 }
                 @Override protected void updateItem(String value, boolean empty) {
                     super.updateItem(value, empty);
@@ -1872,20 +2019,14 @@ public class CsCommanderApp extends Application {
                     }
                     FileEntry entry = getTableView().getItems().get(getIndex());
                     boolean marked = isMarked(entry);
+                    entryIcon.setImage(FileIcons.forEntry(entry.path(), entry.directory(), value));
+                    itemName.setText(entry.isParent() ? ".." : value);
                     if (entry.directory()) {
-                        folderIcon.setText("📁");
-                        itemName.setText(entry.isParent() ? ".." : value);
                         itemName.setStyle("-fx-text-fill: " + (marked ? "#c00000" : "#1976d2")
                                 + "; -fx-font-weight: bold;");
-                        folderIcon.setVisible(true);
-                        folderIcon.setManaged(true);
                     } else {
-                        folderIcon.setText("");
-                        itemName.setText(value);
                         itemName.setStyle(marked ? "-fx-text-fill: #c00000;"
                                 : "-fx-text-fill: -fx-text-base-color;");
-                        folderIcon.setVisible(false);
-                        folderIcon.setManaged(false);
                     }
                     setGraphic(content);
                     setText(null);
