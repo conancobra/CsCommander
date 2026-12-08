@@ -38,7 +38,7 @@ Selecting a supported file displays it in the opposite panel. Use the button in 
 
 | Shortcut | Action |
 | --- | --- |
-| F3 | View the selected file |
+| F3 | View the selected file in the opposite panel |
 | F4 | Edit the selected file with the system editor |
 | F5 | Copy to the other panel |
 | F6 | Move to the other panel |

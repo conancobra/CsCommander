@@ -200,6 +200,12 @@ public class CsCommanderApp extends Application {
         Label label = new Label("Functions:");
         ComboBox<String> selector = new ComboBox<>(FXCollections.observableArrayList(
                 "None", "FTP / SFTP", "Directory Sync", "File Sync"));
+        Button view = button("F3  View", e -> {
+            if (activePane != null) activePane.viewSelected();
+        });
+        Button edit = button("F4  Edit", e -> {
+            if (activePane != null) activePane.editSelected();
+        });
         functionSelector = selector;
         selector.setValue("None");
         selector.setOnAction(e -> {
@@ -216,7 +222,7 @@ public class CsCommanderApp extends Application {
         archiveActionPanel.setVisible(false);
         archiveActionPanel.setManaged(false);
 
-        HBox bar = new HBox(10, label, selector,
+        HBox bar = new HBox(10, label, selector, view, edit,
                 new Separator(javafx.geometry.Orientation.VERTICAL), functionOptionsPanel,
                 archiveActionPanel);
         bar.setAlignment(Pos.CENTER_LEFT);
@@ -2607,7 +2613,7 @@ public class CsCommanderApp extends Application {
             FilePane other = this == leftPane ? rightPane : leftPane;
             other.closeMediaPreview();
             if (MediaPreview.supports(file)) {
-                showMediaPreview(file);
+                other.showMediaPreview(file);
                 return;
             }
             try { java.awt.Desktop.getDesktop().open(file.toFile()); }
