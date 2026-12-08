@@ -46,7 +46,7 @@ jobs:
         run: >-
           jpackage --type app-image
           --name CsCommander
-          --app-version 0.2.2
+          --app-version 0.2.3
           --vendor CsCommander
           --description "Dual-pane file manager"
           --input target/package-input
@@ -72,7 +72,7 @@ jobs:
         run: >-
           jpackage --type msi
           --name CsCommander
-          --app-version 0.2.2
+          --app-version 0.2.3
           --vendor CsCommander
           --description "Dual-pane file manager"
           --input target/package-input

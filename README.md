@@ -70,7 +70,7 @@ mvn javafx:run
 
 GitHub Actions builds x64 packages for Windows and Linux. Open the [Actions page](https://github.com/conancobra/CsCommander/actions), choose a successful **Build desktop applications** run, and download the artifact for your operating system.
 
-- **Windows installer:** open `installers/CsCommander-0.2.2.msi` from the downloaded artifact and follow the setup wizard.
+- **Windows installer:** open `installers/CsCommander-0.2.3.msi` from the downloaded artifact and follow the setup wizard.
 - **Windows app image:** run `CsCommander/CsCommander.exe` from the extracted artifact.
 - **Linux app image:** run `CsCommander/bin/CsCommander` from the extracted artifact.
 
