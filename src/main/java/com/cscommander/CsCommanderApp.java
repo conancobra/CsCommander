@@ -196,7 +196,7 @@ public class CsCommanderApp extends Application {
             activePane = leftPane;
             activePane.activate();
         });
-        HBox bar = new HBox(8, view, edit, copy, move, mkdir, delete, pack, extract,
+        HBox bar = new HBox(8, previewToggleButton, edit, copy, move, mkdir, delete, pack, extract,
                 multiRename, findFiles, refresh, swap);
         bar.setPadding(new Insets(10));
         bar.setAlignment(Pos.CENTER_LEFT);
