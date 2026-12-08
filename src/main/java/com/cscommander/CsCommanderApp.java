@@ -264,6 +264,8 @@ public class CsCommanderApp extends Application {
             event.consume();
         }
         else if (event.isAltDown() && event.getCode() == KeyCode.F7) { showFindFilesDialog(); event.consume(); }
+        else if (event.getCode() == KeyCode.F3 && activePane != null) { activePane.viewSelected(); event.consume(); }
+        else if (event.getCode() == KeyCode.F4 && activePane != null) { activePane.editSelected(); event.consume(); }
         else if (event.getCode() == KeyCode.F5) { copySelected(); event.consume(); }
         else if (event.getCode() == KeyCode.F6) { moveSelected(); event.consume(); }
         else if (event.getCode() == KeyCode.F7) { createFolder(); event.consume(); }
@@ -1949,13 +1951,18 @@ public class CsCommanderApp extends Application {
                 ContextMenu menu = new ContextMenu();
                 MenuItem open = new MenuItem("Open");
                 open.setOnAction(e -> openSelected());
+                MenuItem view = new MenuItem("View (F3)");
+                view.setOnAction(e -> viewEntry(row.getItem()));
+                MenuItem edit = new MenuItem("Edit (F4)");
+                edit.setOnAction(e -> editEntry(row.getItem()));
                 MenuItem rename = new MenuItem("Rename");
                 rename.setOnAction(e -> renameSelected());
                 MenuItem properties = new MenuItem("Properties");
                 properties.setOnAction(e -> showProperties());
                 MenuItem hidden = new MenuItem("Toggle hidden files");
                 hidden.setOnAction(e -> { showHidden = !showHidden; refresh(); });
-                menu.getItems().addAll(open, rename, properties, new SeparatorMenuItem(), hidden);
+                menu.getItems().addAll(open, view, edit, rename, properties,
+                        new SeparatorMenuItem(), hidden);
                 row.setContextMenu(menu);
                 return row;
             });
@@ -2550,6 +2557,60 @@ public class CsCommanderApp extends Application {
                 focusParentAfterRefresh = true;
                 navigate(selected.path());
             } else open(selected.path());
+        }
+
+        void viewSelected() {
+            viewEntry(table.getSelectionModel().getSelectedItem());
+        }
+
+        private void viewEntry(FileEntry selected) {
+            if (selected == null || selected.isParent()) return;
+            if (selected.directory()) {
+                info("Select a file to view.");
+                return;
+            }
+            if (isBrowsingArchive() || remoteMode || selected.archive() || selected.remote()) {
+                info("Copy the file to a local panel before viewing it.");
+                return;
+            }
+
+            Path file = selected.path();
+            if (file == null || !Files.isRegularFile(file)) return;
+            FilePane other = this == leftPane ? rightPane : leftPane;
+            other.closeMediaPreview();
+            if (MediaPreview.supports(file)) {
+                showMediaPreview(file);
+                return;
+            }
+            try { java.awt.Desktop.getDesktop().open(file.toFile()); }
+            catch (Exception ex) { error("Cannot view file", ex); }
+        }
+
+        void editSelected() {
+            editEntry(table.getSelectionModel().getSelectedItem());
+        }
+
+        private void editEntry(FileEntry selected) {
+            if (selected == null || selected.isParent()) return;
+            if (selected.directory()) {
+                info("Select a file to edit.");
+                return;
+            }
+            if (isBrowsingArchive() || remoteMode || selected.archive() || selected.remote()) {
+                info("Copy the file to a local panel before editing it.");
+                return;
+            }
+
+            Path file = selected.path();
+            if (file == null || !Files.isRegularFile(file)) return;
+            try {
+                java.awt.Desktop desktop = java.awt.Desktop.getDesktop();
+                if (!desktop.isSupported(java.awt.Desktop.Action.EDIT)) {
+                    info("No editor is configured for this file type.");
+                    return;
+                }
+                desktop.edit(file.toFile());
+            } catch (Exception ex) { error("Cannot edit file", ex); }
         }
 
         void goParent() {

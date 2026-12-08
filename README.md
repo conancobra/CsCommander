@@ -38,6 +38,8 @@ Selecting a supported file displays it in the opposite panel. Use the button in 
 
 | Shortcut | Action |
 | --- | --- |
+| F3 | View the selected file |
+| F4 | Edit the selected file with the system editor |
 | F5 | Copy to the other panel |
 | F6 | Move to the other panel |
 | F7 | Create a folder |
