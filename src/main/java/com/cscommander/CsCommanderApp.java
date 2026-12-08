@@ -1777,7 +1777,7 @@ public class CsCommanderApp extends Application {
         private final TextField filterField = new TextField();
         private MediaPreview mediaPreview;
         private Path mediaPreviewPath;
-        private boolean showHidden;
+        private boolean showHidden = true;
         private boolean focusParentAfterRefresh;
         private final Set<Path> markedPaths = new LinkedHashSet<>();
         private final Set<String> markedRemotePaths = new LinkedHashSet<>();
@@ -2300,7 +2300,7 @@ public class CsCommanderApp extends Application {
             entries.add(new FileEntry(null, null, null, "..", true, 0, "", 0L));
             try (var stream = Files.list(currentDirectory)) {
                 List<Path> paths = stream
-                        .filter(p -> showHidden || !p.getFileName().toString().startsWith("."))
+                        .filter(p -> showHidden || !isHiddenPath(p))
                         .sorted(Comparator.comparing((Path p) -> !Files.isDirectory(p))
                                 .thenComparing(p -> p.getFileName().toString(), String.CASE_INSENSITIVE_ORDER))
                         .toList();
@@ -2321,6 +2321,12 @@ public class CsCommanderApp extends Application {
                 updateDriveSelection();
                 restoreParentFocusIfNeeded();
             } catch (IOException ex) { error("Cannot read directory", ex); }
+        }
+
+        private boolean isHiddenPath(Path path) {
+            if (path.getFileName().toString().startsWith(".")) return true;
+            try { return Files.isHidden(path); }
+            catch (IOException | SecurityException ignored) { return false; }
         }
 
         private void refreshDriveList() {

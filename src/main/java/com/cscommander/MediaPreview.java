@@ -97,17 +97,36 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
         Image image = new Image(file.toUri().toString(), true);
         ImageView imageView = new ImageView(image);
         imageView.setPreserveRatio(true);
-        imageView.fitWidthProperty().bind(display.widthProperty().subtract(24));
-        imageView.fitHeightProperty().bind(display.heightProperty().subtract(24));
+        imageView.setSmooth(true);
         display.getChildren().setAll(imageView);
+        Runnable resizeImage = () -> fitImageInsideDisplay(image, imageView);
+        display.widthProperty().addListener((observable, oldValue, newValue) -> resizeImage.run());
+        display.heightProperty().addListener((observable, oldValue, newValue) -> resizeImage.run());
+        image.widthProperty().addListener((observable, oldValue, newValue) -> resizeImage.run());
+        image.heightProperty().addListener((observable, oldValue, newValue) -> resizeImage.run());
         image.exceptionProperty().addListener((observable, oldValue, exception) -> {
             if (exception != null && !closed) showError("Das Bild konnte nicht geladen werden.", exception);
         });
         image.progressProperty().addListener((observable, oldValue, progress) -> {
+            resizeImage.run();
             if (progress.doubleValue() >= 1 && image.isError() && !closed) {
                 showError("Das Bildformat wird nicht unterstützt.", image.getException());
             }
         });
+    }
+
+    private void fitImageInsideDisplay(Image image, ImageView imageView) {
+        double imageWidth = image.getWidth();
+        double imageHeight = image.getHeight();
+        double availableWidth = display.getWidth() - 24;
+        double availableHeight = display.getHeight() - 24;
+        if (imageWidth <= 0 || imageHeight <= 0 || availableWidth <= 0 || availableHeight <= 0) return;
+
+        // Shrink large images to fit, but never enlarge small images. Keeping
+        // the scale capped at 1 avoids the unexpectedly magnified preview.
+        double scale = Math.min(1, Math.min(availableWidth / imageWidth, availableHeight / imageHeight));
+        imageView.setFitWidth(imageWidth * scale);
+        imageView.setFitHeight(imageHeight * scale);
     }
 
     private void showText() {
