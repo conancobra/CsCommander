@@ -58,8 +58,8 @@ public class CsCommanderApp extends Application {
 
     @Override public void start(Stage stage) {
         Preferences panePrefs = Preferences.userNodeForPackage(CsCommanderApp.class).node("directories");
-        leftPane = new FilePane(restoreDirectory(panePrefs, "left"));
-        rightPane = new FilePane(restoreDirectory(panePrefs, "right"));
+        leftPane = new FilePane(restoreDirectory(panePrefs, "left"), panePrefs, "left");
+        rightPane = new FilePane(restoreDirectory(panePrefs, "right"), panePrefs, "right");
         activePane = leftPane;
 
         BorderPane root = new BorderPane();
@@ -1759,6 +1759,8 @@ public class CsCommanderApp extends Application {
 
     private final class FilePane extends BorderPane {
         private Path currentDirectory;
+        private final Preferences directoryPreferences;
+        private final String panePreferenceKey;
         private RemoteConnectionService remoteConnection;
         private boolean remoteMode;
         private String remoteDirectory = "/";
@@ -1785,8 +1787,10 @@ public class CsCommanderApp extends Application {
         private final Set<String> markedRemotePaths = new LinkedHashSet<>();
         private final Set<String> markedArchivePaths = new LinkedHashSet<>();
 
-        FilePane(Path start) {
+        FilePane(Path start, Preferences directoryPreferences, String panePreferenceKey) {
             currentDirectory = start;
+            this.directoryPreferences = directoryPreferences;
+            this.panePreferenceKey = panePreferenceKey;
             getStyleClass().add("file-pane");
 
             driveSelector.setPromptText("Drive");
@@ -1797,7 +1801,7 @@ public class CsCommanderApp extends Application {
                 DriveEntry selectedDrive = driveSelector.getValue();
                 if (remoteMode || selectedDrive == null) return;
                 if (!currentDirectory.startsWith(selectedDrive.root())) {
-                    navigate(selectedDrive.root());
+                    navigate(restoreDriveDirectory(selectedDrive.root()));
                 }
             });
             Button up = new Button("↑");
@@ -2405,6 +2409,22 @@ public class CsCommanderApp extends Application {
             driveSelector.setValue(matchingDrive);
         }
 
+        private Path restoreDriveDirectory(Path driveRoot) {
+            String saved = directoryPreferences.get(drivePreferenceKey(driveRoot), "");
+            if (!saved.isBlank()) {
+                try {
+                    Path path = Path.of(saved).toAbsolutePath().normalize();
+                    if (path.startsWith(driveRoot) && Files.isDirectory(path)) return path;
+                } catch (InvalidPathException ignored) { }
+            }
+            return driveRoot;
+        }
+
+        private String drivePreferenceKey(Path driveRoot) {
+            String root = driveRoot.toString().toLowerCase(Locale.ROOT);
+            return panePreferenceKey + ".drive." + Integer.toUnsignedString(root.hashCode(), 16);
+        }
+
         private void restoreParentFocusIfNeeded() {
             if (!focusParentAfterRefresh) return;
             focusParentAfterRefresh = false;
@@ -2426,6 +2446,14 @@ public class CsCommanderApp extends Application {
             Path normalized = path.toAbsolutePath().normalize();
             if (!Files.isDirectory(normalized)) { info("Directory does not exist: " + normalized); return; }
             currentDirectory = normalized;
+            Path driveRoot = driveSelector.getItems().stream()
+                    .map(DriveEntry::root)
+                    .filter(normalized::startsWith)
+                    .max(Comparator.comparingInt(Path::getNameCount))
+                    .orElse(null);
+            if (driveRoot != null) {
+                directoryPreferences.put(drivePreferenceKey(driveRoot), normalized.toString());
+            }
             markedPaths.clear();
             markedRemotePaths.clear();
             refresh();
