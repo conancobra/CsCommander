@@ -1775,6 +1775,8 @@ public class CsCommanderApp extends Application {
         private final FilteredList<FileEntry> filteredEntries = new FilteredList<>(entries, item -> true);
         private final SortedList<FileEntry> sortedEntries = new SortedList<>(filteredEntries);
         private final TextField filterField = new TextField();
+        private MediaPreview mediaPreview;
+        private Path mediaPreviewPath;
         private boolean showHidden;
         private boolean focusParentAfterRefresh;
         private final Set<Path> markedPaths = new LinkedHashSet<>();
@@ -1815,6 +1817,7 @@ public class CsCommanderApp extends Application {
             HBox pathBar = new HBox(6, driveSelector, pathField, up, browseButton, reload, filterField);
             pathBar.setAlignment(Pos.CENTER_LEFT);
             pathBar.setPadding(new Insets(8));
+            pathBar.getStyleClass().add("path-toolbar");
             HBox.setHgrow(pathField, Priority.ALWAYS);
             setTop(pathBar);
 
@@ -1904,6 +1907,8 @@ public class CsCommanderApp extends Application {
             });
             table.setItems(sortedEntries);
             table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
+            table.getSelectionModel().selectedItemProperty().addListener((obs, oldItem, newItem) ->
+                    showSelectedMediaInOtherPane(newItem));
             table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
             table.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
                 if (e.getCode() == KeyCode.SPACE) {
@@ -1936,6 +1941,8 @@ public class CsCommanderApp extends Application {
                 });
                 row.setOnMouseClicked(e -> {
                     activate();
+                    if (e.getButton() == MouseButton.PRIMARY && e.getClickCount() == 1 && !row.isEmpty())
+                        showSelectedMediaInOtherPane(row.getItem());
                     if (e.getButton() == MouseButton.PRIMARY && e.getClickCount() == 2 && !row.isEmpty())
                         openSelected();
                 });
@@ -2402,6 +2409,7 @@ public class CsCommanderApp extends Application {
 
         void navigate(Path path) {
             if (isBrowsingArchive()) return;
+            closeMediaPreview();
             Path normalized = path.toAbsolutePath().normalize();
             if (!Files.isDirectory(normalized)) { info("Directory does not exist: " + normalized); return; }
             currentDirectory = normalized;
@@ -2432,6 +2440,34 @@ public class CsCommanderApp extends Application {
             activePane = this;
             activate();
             focusList();
+        }
+
+        private void showSelectedMediaInOtherPane(FileEntry item) {
+            if (this != leftPane && this != rightPane) return;
+            FilePane other = this == leftPane ? rightPane : leftPane;
+            if (item == null || item.directory() || item.remote() || item.archive()
+                    || item.path() == null || !MediaPreview.supports(item.path())) {
+                other.closeMediaPreview();
+                return;
+            }
+            other.showMediaPreview(item.path());
+        }
+
+        private void showMediaPreview(Path file) {
+            Path normalized = file.toAbsolutePath().normalize();
+            if (Objects.equals(mediaPreviewPath, normalized) && mediaPreview != null) return;
+            closeMediaPreview();
+            mediaPreviewPath = normalized;
+            mediaPreview = new MediaPreview(normalized, this::closeMediaPreview);
+            setCenter(mediaPreview);
+        }
+
+        private void closeMediaPreview() {
+            if (mediaPreview == null) return;
+            mediaPreview.close();
+            mediaPreview = null;
+            mediaPreviewPath = null;
+            setCenter(table);
         }
 
         void open(Path path) {
