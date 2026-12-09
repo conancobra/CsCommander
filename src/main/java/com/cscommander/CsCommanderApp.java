@@ -452,6 +452,13 @@ public class CsCommanderApp extends Application {
             activePane.focusList();
             event.consume();
         }
+        else if (event.isAltDown() && event.getCode() == KeyCode.W) {
+            MediaPreview preview = activePane.getMediaPreview();
+            if (preview != null) {
+                preview.togglePlay();
+            }
+            event.consume();
+        }
     }
 
     private void reconnectLastFtpConnection() {
@@ -1955,6 +1962,11 @@ public class CsCommanderApp extends Application {
         private final TextField filterField = new TextField();
         private MediaPreview mediaPreview;
         private Path mediaPreviewPath;
+
+        /** Returns the currently open media preview, or null if none is showing. */
+        public MediaPreview getMediaPreview() {
+            return mediaPreview;
+        }
         private boolean showHidden = true;
         private boolean focusParentAfterRefresh;
         private final Set<Path> markedPaths = new LinkedHashSet<>();

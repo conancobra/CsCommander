@@ -322,7 +322,20 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
     }
 
     private void showVideo() {
-        // First try JavaFX MediaPlayer for all video types
+        // Prefer VLC on Windows for types it supports (mpg, mpeg, avi, wmv, asf, mov)
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if (os.contains("win") && VLC_VIDEO_TYPES.contains(extension(file))) {
+            if (LibVlcPlayer.isAvailable()) {
+                showVlcVideo();
+                return;
+            } else {
+                showError("VLC-Medienunterstützung fehlt. Installiere sie über den Online-Installer.",
+                        new RuntimeException("VLC not available"));
+                return;
+            }
+        }
+
+        // Fall back to JavaFX MediaPlayer for other types or if VLC not available
         try {
             Media media = new Media(file.toUri().toString());
             mediaPlayer = new MediaPlayer(media);
@@ -334,19 +347,9 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
             showPlaybackControls("Das Videoformat oder der Codec wird nicht unterstützt.");
             return;
         } catch (RuntimeException e) {
-            // JavaFX failed (missing codecs, unsupported format); fall back to VLC on Windows
+            showError("Das Video konnte nicht geöffnet werden.",
+                    new RuntimeException("No suitable media player available.", e));
         }
-
-        // Fall back to VLC for types it supports (Windows only)
-        if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")
-                && VLC_VIDEO_TYPES.contains(extension(file))) {
-            showVlcVideo();
-            return;
-        }
-
-        // If neither works, show error
-        showError("Das Video konnte nicht geöffnet werden. Weder der JavaFX-Player noch VLC können dieses Format abspielen.",
-                new RuntimeException("No suitable media player available."));
     }
 
     private void showVlcVideo() {
@@ -484,6 +487,18 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
         controls.setPadding(new Insets(8));
         controls.getStyleClass().add("media-preview-controls");
         setBottom(controls);
+    }
+
+    /** Toggles media playback (play/pause). */
+    public void togglePlay() {
+        if (mediaPlayer != null) {
+            if (mediaPlayer.getStatus() == MediaPlayer.Status.PLAYING
+                    || mediaPlayer.getStatus() == MediaPlayer.Status.PAUSED) {
+                mediaPlayer.pause();
+            } else {
+                mediaPlayer.play();
+            }
+        }
     }
 
     private static String formatTime(Duration duration) {
