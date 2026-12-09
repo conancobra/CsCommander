@@ -3,6 +3,7 @@ name: Build desktop applications
 on:
   push:
     branches: [ main, 'codex/**' ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -86,6 +87,27 @@ jobs:
           --win-shortcut
           --win-upgrade-uuid 800ea902-861f-41d7-9fc6-5a04d3f0d2df
 
+      - name: Prepare Windows online installer release assets
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw "Release tag must use vMAJOR.MINOR.PATCH: $tag" }
+          $version = $tag.TrimStart('v')
+          $downloadUrl = "https://github.com/conancobra/CsCommander/releases/download/$tag/CsCommander-Windows-x64.zip"
+          Compress-Archive -Path 'target/CsCommander/*' -DestinationPath 'target/CsCommander-Windows-x64.zip' -CompressionLevel Optimal
+          $payloadHash = (Get-FileHash 'target/CsCommander-Windows-x64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
+          $source = Get-Content 'setup/OnlineSetup.cs' -Raw
+          $source = $source.Replace('__RELEASE_VERSION__', $version).Replace('__PAYLOAD_URL__', $downloadUrl).Replace('__PAYLOAD_SHA256__', $payloadHash)
+          Set-Content -Path 'target/OnlineSetup.cs' -Value $source -Encoding UTF8
+          $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          if (-not (Test-Path $compiler)) { throw "C# compiler was not found: $compiler" }
+          & $compiler /nologo /target:winexe /optimize+ /out:target/CsCommander-Online-Setup.exe `
+            /reference:System.dll /reference:System.Core.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll `
+            /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll `
+            target/OnlineSetup.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Online installer compilation failed.' }
+
       - name: Verify Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -98,9 +120,73 @@ jobs:
       - name: Upload application package
         uses: actions/upload-artifact@v6
         with:
-          name: ${{ matrix.artifact }}
-          path: |
-            target/CsCommander/
-            target/installers/*.msi
+          name: CsCommander-${{ runner.os }}-x64-App-Image
+          path: target/CsCommander/
+          if-no-files-found: error
+          compression-level: 6
+
+      - name: Upload Windows offline installer
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v6
+        with:
+          name: CsCommander-Windows-x64-Offline-Installer
+          path: target/installers/*.msi
           if-no-files-found: error
           compression-level: 0
+
+      - name: Upload Windows online installer
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v6
+        with:
+          name: CsCommander-Windows-Online-Setup
+          path: target/CsCommander-Online-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Upload Windows release payload
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v6
+        with:
+          name: CsCommander-Windows-Release-Payload
+          path: target/CsCommander-Windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download online setup
+        uses: actions/download-artifact@v7
+        with:
+          name: CsCommander-Windows-Online-Setup
+          path: release-assets
+
+      - name: Download Windows payload
+        uses: actions/download-artifact@v7
+        with:
+          name: CsCommander-Windows-Release-Payload
+          path: release-assets
+
+      - name: Download offline MSI
+        uses: actions/download-artifact@v7
+        with:
+          name: CsCommander-Windows-x64-Offline-Installer
+          path: release-assets
+
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG_NAME" release-assets/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "CsCommander $TAG_NAME" \
+              --notes "The online setup downloads CsCommander and optional VLC media support. The offline MSI and portable Windows package are also included."
+          fi

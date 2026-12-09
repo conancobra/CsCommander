@@ -23,7 +23,7 @@ Automatic preview is enabled by default and shows supported selected files in th
 - Images: PNG, JPG, GIF, and BMP. Large images are fitted to the preview area; smaller images are shown at their native size.
 - PDF: page-by-page preview.
 - Text and batch files: read-only preview, limited to 2 MB per file.
-- Audio and video: manual playback controls. Playback does not start automatically. Supported formats depend on JavaFX and the available codecs.
+- Audio and video: playback starts only after pressing Play. MP4 and JavaFX-supported formats use the built-in player. AVI, MPG/MPEG, WMV, and ASF use the optional VLC media engine and play inside the opposite panel.
 
 ### FTP / FTPS / SFTP
 
@@ -68,13 +68,15 @@ mvn javafx:run
 
 ## Download and install
 
-GitHub Actions builds x64 packages for Windows and Linux. Open the [Actions page](https://github.com/conancobra/CsCommander/actions), choose a successful **Build desktop applications** run, and download the artifact for your operating system.
+GitHub Actions builds x64 packages for Windows and Linux. For a published version, use the [latest GitHub release](https://github.com/conancobra/CsCommander/releases/latest).
 
-- **Windows installer:** open `installers/CsCommander-0.2.3.msi` from the downloaded artifact and follow the setup wizard.
-- **Windows app image:** run `CsCommander/CsCommander.exe` from the extracted artifact.
-- **Linux app image:** run `CsCommander/bin/CsCommander` from the extracted artifact.
+- **Windows online setup:** run `CsCommander-Online-Setup.exe`. It downloads the Windows application and verifies its SHA-256 hash.
+- **Optional media support:** the online setup can also download the official VideoLAN runtime for embedded AVI/MPG playback. Uncheck the media-support option to skip that additional download; you can install it later by running setup again.
+- **Windows offline installer:** use `CsCommander-<version>.msi` if you need to install without a network connection.
+- **Portable Windows app:** extract `CsCommander-Windows-x64.zip` and run `CsCommander.exe`.
+- **Linux app image:** download the Linux artifact from the [Actions page](https://github.com/conancobra/CsCommander/actions) and run `CsCommander/bin/CsCommander`.
 
-Each package includes its own Java runtime. The Windows installer is currently unsigned.
+The Windows app package includes its own Java runtime. VLC media support is downloaded directly from VideoLAN and verified with SHA-256. See [third-party notices](THIRD-PARTY-NOTICES.md) for its license and source links. Windows installers are currently unsigned.
 
 ## Known limitations
 

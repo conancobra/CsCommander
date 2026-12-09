@@ -13,6 +13,7 @@ import javafx.scene.image.ImageView;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
+import javafx.embed.swing.SwingNode;
 import javafx.scene.media.Media;
 import javafx.scene.media.MediaPlayer;
 import javafx.scene.media.MediaView;
@@ -22,6 +23,12 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.rendering.PDFRenderer;
 
 import javax.imageio.ImageIO;
+import javax.swing.SwingUtilities;
+import java.awt.Canvas;
+import java.awt.Color;
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import javax.swing.JPanel;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -38,7 +45,9 @@ import java.util.Set;
 /** Displays common local media files inside the opposite file pane. */
 final class MediaPreview extends BorderPane implements AutoCloseable {
     private static final Set<String> IMAGE_TYPES = Set.of("png", "jpg", "jpeg", "gif", "bmp");
-    private static final Set<String> VIDEO_TYPES = Set.of("mp4", "m4v", "mov", "fxm", "flv");
+    private static final Set<String> VIDEO_TYPES = Set.of(
+            "mp4", "m4v", "mov", "fxm", "flv", "mpg", "mpeg", "avi", "wmv", "asf");
+    private static final Set<String> VLC_VIDEO_TYPES = Set.of("mpg", "mpeg", "avi", "wmv", "asf", "mov");
     private static final Set<String> AUDIO_TYPES = Set.of("mp3", "m4a", "aac", "wav", "aif", "aiff");
     private static final Set<String> TEXT_TYPES = Set.of("txt", "bat");
     private static final int MAX_TEXT_BYTES = 2 * 1024 * 1024;
@@ -50,6 +59,7 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
     private PDDocument pdfDocument;
     private Task<RenderedPdf> pdfTask;
     private MediaPlayer mediaPlayer;
+    private LibVlcPlayer vlcMediaPlayer;
     private boolean closed;
     private int currentPage;
 
@@ -99,7 +109,7 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
             case "png", "jpg", "jpeg", "gif", "bmp" -> showImage();
             case "txt", "bat" -> showText();
             case "mp3", "m4a", "aac", "wav", "aif", "aiff" -> showAudio();
-            case "mp4", "m4v", "mov", "fxm", "flv" -> showVideo();
+            case "mp4", "m4v", "mov", "fxm", "flv", "mpg", "mpeg", "avi", "wmv", "asf" -> showVideo();
             default -> {
                 if (isLikelyTextFile(file)) showText();
                 else showUnsupported();
@@ -312,6 +322,7 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
     }
 
     private void showVideo() {
+        // First try JavaFX MediaPlayer for all video types
         try {
             Media media = new Media(file.toUri().toString());
             mediaPlayer = new MediaPlayer(media);
@@ -321,9 +332,108 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
             mediaView.fitHeightProperty().bind(display.heightProperty().subtract(24));
             display.getChildren().setAll(mediaView);
             showPlaybackControls("Das Videoformat oder der Codec wird nicht unterstützt.");
-        } catch (RuntimeException exception) {
-            showError("Das Video konnte nicht geöffnet werden.", exception);
+            return;
+        } catch (RuntimeException e) {
+            // JavaFX failed (missing codecs, unsupported format); fall back to VLC on Windows
         }
+
+        // Fall back to VLC for types it supports (Windows only)
+        if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")
+                && VLC_VIDEO_TYPES.contains(extension(file))) {
+            showVlcVideo();
+            return;
+        }
+
+        // If neither works, show error
+        showError("Das Video konnte nicht geöffnet werden. Weder der JavaFX-Player noch VLC können dieses Format abspielen.",
+                new RuntimeException("No suitable media player available."));
+    }
+
+    private void showVlcVideo() {
+        Canvas videoSurface = new Canvas();
+        videoSurface.setBackground(Color.BLACK);
+        // AWT Canvas defaults to a 0x0 preferred size. When wrapped in a
+        // SwingNode, that can leave JavaFX with no measurable video area, so
+        // libVLC has a valid HWND but nowhere visible to render the frames.
+        videoSurface.setMinimumSize(new Dimension(320, 180));
+        videoSurface.setPreferredSize(new Dimension(640, 360));
+        SwingNode surfaceNode = new SwingNode();
+        SwingUtilities.invokeLater(() -> {
+            JPanel videoPanel = new JPanel(new BorderLayout());
+            videoPanel.setBackground(Color.BLACK);
+            videoPanel.setMinimumSize(new Dimension(320, 180));
+            videoPanel.setPreferredSize(new Dimension(640, 360));
+            videoPanel.add(videoSurface, BorderLayout.CENTER);
+            surfaceNode.setContent(videoPanel);
+        });
+        display.getChildren().setAll(surfaceNode);
+
+        Label status = new Label(LibVlcPlayer.isAvailable()
+                ? "Video bereit. Play startet die Wiedergabe hier im Gegenfenster."
+                : "VLC-Medienunterstützung fehlt. Installiere sie über den Online-Installer.");
+        status.setWrapText(true);
+        status.getStyleClass().add("media-preview-message");
+
+        Button playPause = new Button("▶ Play");
+        playPause.setDisable(!LibVlcPlayer.isAvailable());
+        Button stop = new Button("■ Stop");
+        stop.setDisable(true);
+        stop.setOnAction(event -> {
+            if (vlcMediaPlayer != null) vlcMediaPlayer.stop();
+            playPause.setText("▶ Play");
+            stop.setDisable(true);
+        });
+        playPause.setOnAction(event -> {
+            if (vlcMediaPlayer != null) {
+                if (vlcMediaPlayer.isPlaying()) {
+                    vlcMediaPlayer.pause();
+                    playPause.setText("▶ Play");
+                } else {
+                    vlcMediaPlayer.play();
+                    playPause.setText("Ⅱ Pause");
+                    stop.setDisable(false);
+                }
+                return;
+            }
+            playPause.setDisable(true);
+            status.setText("VLC-Player wird gestartet …");
+            Task<LibVlcPlayer> task = new Task<>() {
+                @Override protected LibVlcPlayer call() throws Exception {
+                    return LibVlcPlayer.create(file, videoSurface);
+                }
+            };
+            task.setOnSucceeded(done -> {
+                if (closed) {
+                    task.getValue().close();
+                    return;
+                }
+                vlcMediaPlayer = task.getValue();
+                if (vlcMediaPlayer.play()) {
+                    status.setText("Wiedergabe läuft im Gegenfenster.");
+                    playPause.setText("Ⅱ Pause");
+                    stop.setDisable(false);
+                } else {
+                    showError("libVLC konnte die Videowiedergabe nicht starten.", null);
+                }
+                playPause.setDisable(false);
+            });
+            task.setOnFailed(failed -> {
+                if (!closed) {
+                    status.setText("Die interne Videowiedergabe konnte nicht gestartet werden.");
+                    showError("VLC-Medienunterstützung konnte nicht geladen werden.", task.getException());
+                    playPause.setDisable(false);
+                }
+            });
+            Thread worker = new Thread(task, "vlc-video-preview");
+            worker.setDaemon(true);
+            worker.start();
+        });
+
+        HBox controls = new HBox(10, playPause, stop, status);
+        controls.setAlignment(Pos.CENTER_LEFT);
+        controls.setPadding(new Insets(8));
+        controls.getStyleClass().add("media-preview-controls");
+        setBottom(controls);
     }
 
     private void showAudio() {
@@ -341,7 +451,14 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
     private void showPlaybackControls(String unsupportedMessage) {
         Button playPause = new Button("▶ Play");
         playPause.setDisable(true);
+
+        // ALT+W shortcut label (always visible next to button)
+        Label shortcutLabel = new Label("(ALT+W)");
+        shortcutLabel.setStyle("-fx-text-fill: #666; -fx-font-size: 0.8em;");
+
         Label time = new Label("--:-- / --:--");
+
+        // Play/pause action (mouse button)
         playPause.setOnAction(event -> {
             if (mediaPlayer.getStatus() == MediaPlayer.Status.PLAYING) {
                 mediaPlayer.pause();
@@ -361,7 +478,8 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
         mediaPlayer.setOnError(() -> {
             if (!closed) showError(unsupportedMessage, mediaPlayer.getError());
         });
-        HBox controls = new HBox(10, playPause, time);
+
+        HBox controls = new HBox(10, playPause, shortcutLabel, time);
         controls.setAlignment(Pos.CENTER);
         controls.setPadding(new Insets(8));
         controls.getStyleClass().add("media-preview-controls");
@@ -400,6 +518,10 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
             mediaPlayer.stop();
             mediaPlayer.dispose();
             mediaPlayer = null;
+        }
+        if (vlcMediaPlayer != null) {
+            vlcMediaPlayer.close();
+            vlcMediaPlayer = null;
         }
         if (pdfTask == null || pdfTask.isDone()) closePdfDocument(pdfDocument);
         pdfDocument = null;

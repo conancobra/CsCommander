@@ -270,6 +270,10 @@ public class CsCommanderApp extends Application {
             leftPane.restoreParentFocusIfNeeded();
             leftPane.focusList();
         });
+        // Startup message to verify changes are active - show in status bar
+        if (status != null) {
+            status.setText("CsCommander 0.2.2-beta aktiviert - Änderungen erfolgreich neu kompiliert. Drücken Sie F3 für Medieneinstellungen.");
+        }
     }
 
     /**

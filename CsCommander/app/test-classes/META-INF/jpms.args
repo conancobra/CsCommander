@@ -1,0 +1,4 @@
+--patch-module
+com.cscommander=_
+--add-reads
+com.cscommander=ALL-UNNAMED
