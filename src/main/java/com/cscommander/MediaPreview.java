@@ -67,7 +67,12 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
         String extension = extension(file);
         return extension.equals("pdf") || IMAGE_TYPES.contains(extension)
                 || VIDEO_TYPES.contains(extension) || AUDIO_TYPES.contains(extension)
-                || TEXT_TYPES.contains(extension) || isLikelyTextFile(file);
+                || isTextFile(file);
+    }
+
+    /** Returns true when the file can be shown (and edited) as plain text. */
+    static boolean isTextFile(Path file) {
+        return TEXT_TYPES.contains(extension(file)) || isLikelyTextFile(file);
     }
 
     private static boolean isLikelyTextFile(Path file) {
@@ -118,7 +123,7 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
     }
 
     private void showUnsupported() {
-        Label message = new Label("Für diesen Dateityp ist keine interne Vorschau verfügbar.\n"
+        Label message = new Label("No internal preview is available for this file type.\n"
                 + file.getFileName());
         message.setWrapText(true);
         message.getStyleClass().add("media-preview-message");
@@ -130,7 +135,7 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
         title.getStyleClass().add("media-preview-title");
         Label kind = new Label(extension(file).toUpperCase(Locale.ROOT));
         kind.getStyleClass().add("media-preview-kind");
-        Button fileList = new Button("Dateiliste anzeigen");
+        Button fileList = new Button("Show file list");
         fileList.setOnAction(event -> closeAction.run());
         HBox header = new HBox(10, kind, title, fileList);
         header.setAlignment(Pos.CENTER_LEFT);
@@ -152,12 +157,12 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
         image.widthProperty().addListener((observable, oldValue, newValue) -> resizeImage.run());
         image.heightProperty().addListener((observable, oldValue, newValue) -> resizeImage.run());
         image.exceptionProperty().addListener((observable, oldValue, exception) -> {
-            if (exception != null && !closed) showError("Das Bild konnte nicht geladen werden.", exception);
+            if (exception != null && !closed) showError("The image could not be loaded.", exception);
         });
         image.progressProperty().addListener((observable, oldValue, progress) -> {
             resizeImage.run();
             if (progress.doubleValue() >= 1 && image.isError() && !closed) {
-                showError("Das Bildformat wird nicht unterstützt.", image.getException());
+                showError("The image format is not supported.", image.getException());
             }
         });
     }
@@ -183,7 +188,7 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
         text.getStyleClass().add("media-preview-text");
         if (extension(file).equals("bat")) text.setStyle("-fx-font-family: monospace;");
         display.getChildren().setAll(text);
-        text.setPromptText("Datei wird geladen…");
+        text.setPromptText("Loading file…");
 
         Task<String> task = new Task<>() {
             @Override protected String call() throws Exception {
@@ -195,14 +200,14 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
                 int length = Math.min(bytes.length, MAX_TEXT_BYTES);
                 String contents = decodeText(bytes, length, extension(file).equals("bat"));
                 return truncated ? contents + System.lineSeparator()
-                        + "\n[Inhalt gekürzt: Vorschau auf 2 MB begrenzt.]" : contents;
+                        + "\n[Content truncated: preview limited to 2 MB.]" : contents;
             }
         };
         task.setOnSucceeded(event -> {
             if (!closed) text.setText(task.getValue());
         });
         task.setOnFailed(event -> {
-            if (!closed) showError("Die Textdatei konnte nicht gelesen werden.", task.getException());
+            if (!closed) showError("The text file could not be read.", task.getException());
         });
         Thread worker = new Thread(task, "text-preview-load");
         worker.setDaemon(true);
@@ -250,8 +255,8 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
                 pageImage.setFitWidth(Math.max(100, bounds.getWidth() - 12)));
         display.getChildren().setAll(scroll);
 
-        Button previous = new Button("‹ Zurück");
-        Button next = new Button("Weiter ›");
+        Button previous = new Button("‹ Previous");
+        Button next = new Button("Next ›");
         previous.setDisable(true);
         next.setDisable(true);
         previous.setOnAction(event -> renderPdfPage(currentPage - 1, pageImage, previous, next));
@@ -268,7 +273,7 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
         if (closed || (pdfDocument != null && (page < 0 || page >= pdfDocument.getNumberOfPages()))) return;
         previous.setDisable(true);
         next.setDisable(true);
-        pageLabel.setText(pdfDocument == null ? "PDF wird geladen…" : "Seite wird geladen…");
+        pageLabel.setText(pdfDocument == null ? "Loading PDF…" : "Loading page…");
 
         PDDocument existingDocument = pdfDocument;
         Task<RenderedPdf> task = new Task<>() {
@@ -278,7 +283,7 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
                 try {
                     if (document == null) document = Loader.loadPDF(file.toFile());
                     if (page < 0 || page >= document.getNumberOfPages()) {
-                        throw new IOException("Die angeforderte PDF-Seite ist nicht vorhanden.");
+                        throw new IOException("The requested PDF page does not exist.");
                     }
                     var rendered = new PDFRenderer(document).renderImageWithDPI(page, 120);
                     try (ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
@@ -302,7 +307,7 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
             pdfDocument = rendered.document();
             currentPage = rendered.page();
             pageImage.setImage(rendered.image());
-            pageLabel.setText("Seite " + (currentPage + 1) + " / " + rendered.pageCount());
+            pageLabel.setText("Page " + (currentPage + 1) + " / " + rendered.pageCount());
             previous.setDisable(currentPage == 0);
             next.setDisable(currentPage + 1 >= rendered.pageCount());
         });
@@ -313,7 +318,7 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
             }
             previous.setDisable(false);
             next.setDisable(false);
-            showError("Die PDF-Datei konnte nicht angezeigt werden.", task.getException());
+            showError("The PDF file could not be displayed.", task.getException());
         });
         task.setOnCancelled(event -> closePdfDocument(existingDocument));
         Thread worker = new Thread(task, "pdf-preview-render");
@@ -329,7 +334,7 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
                 showVlcVideo();
                 return;
             } else {
-                showError("VLC-Medienunterstützung fehlt. Installiere sie über den Online-Installer.",
+                showError("VLC media support is missing. Install it with the online installer.",
                         new RuntimeException("VLC not available"));
                 return;
             }
@@ -344,10 +349,10 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
             mediaView.fitWidthProperty().bind(display.widthProperty().subtract(24));
             mediaView.fitHeightProperty().bind(display.heightProperty().subtract(24));
             display.getChildren().setAll(mediaView);
-            showPlaybackControls("Das Videoformat oder der Codec wird nicht unterstützt.");
+            showPlaybackControls("The video format or codec is not supported.");
             return;
         } catch (RuntimeException e) {
-            showError("Das Video konnte nicht geöffnet werden.",
+            showError("The video could not be opened.",
                     new RuntimeException("No suitable media player available.", e));
         }
     }
@@ -372,8 +377,8 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
         display.getChildren().setAll(surfaceNode);
 
         Label status = new Label(LibVlcPlayer.isAvailable()
-                ? "Video bereit. Play startet die Wiedergabe hier im Gegenfenster."
-                : "VLC-Medienunterstützung fehlt. Installiere sie über den Online-Installer.");
+                ? "Video ready. Press Play to start playback in this pane."
+                : "VLC media support is missing. Install it with the online installer.");
         status.setWrapText(true);
         status.getStyleClass().add("media-preview-message");
 
@@ -399,7 +404,7 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
                 return;
             }
             playPause.setDisable(true);
-            status.setText("VLC-Player wird gestartet …");
+            status.setText("Starting VLC player…");
             Task<LibVlcPlayer> task = new Task<>() {
                 @Override protected LibVlcPlayer call() throws Exception {
                     return LibVlcPlayer.create(file, videoSurface);
@@ -412,18 +417,18 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
                 }
                 vlcMediaPlayer = task.getValue();
                 if (vlcMediaPlayer.play()) {
-                    status.setText("Wiedergabe läuft im Gegenfenster.");
+                    status.setText("Playback is running in the opposite pane.");
                     playPause.setText("Ⅱ Pause");
                     stop.setDisable(false);
                 } else {
-                    showError("libVLC konnte die Videowiedergabe nicht starten.", null);
+                    showError("libVLC could not start video playback.", null);
                 }
                 playPause.setDisable(false);
             });
             task.setOnFailed(failed -> {
                 if (!closed) {
-                    status.setText("Die interne Videowiedergabe konnte nicht gestartet werden.");
-                    showError("VLC-Medienunterstützung konnte nicht geladen werden.", task.getException());
+                    status.setText("Internal video playback could not be started.");
+                    showError("VLC media support could not be loaded.", task.getException());
                     playPause.setDisable(false);
                 }
             });
@@ -440,14 +445,14 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
     }
 
     private void showAudio() {
-        Label audio = new Label("♫  Audio bereit");
+        Label audio = new Label("♫  Audio ready");
         audio.getStyleClass().add("media-preview-audio");
         display.getChildren().setAll(audio);
         try {
             mediaPlayer = new MediaPlayer(new Media(file.toUri().toString()));
-            showPlaybackControls("Das Audioformat oder der Codec wird nicht unterstützt.");
+            showPlaybackControls("The audio format or codec is not supported.");
         } catch (RuntimeException exception) {
-            showError("Die Audiodatei konnte nicht geöffnet werden.", exception);
+            showError("The audio file could not be opened.", exception);
         }
     }
 

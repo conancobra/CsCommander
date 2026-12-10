@@ -39,8 +39,8 @@ final class LibVlcPlayer implements AutoCloseable {
     static LibVlcPlayer create(Path file, Component videoSurface) throws Exception {
         Path vlcDirectory = findVlcDirectory();
         if (vlcDirectory == null) {
-            throw new IOException("Das optionale VLC-Medienpaket ist nicht installiert. "
-                    + "Installiere CsCommander erneut und aktiviere die AVI/MPEG-Medienunterstützung.");
+            throw new IOException("The optional VLC media pack is not installed. "
+                    + "Reinstall CsCommander and enable AVI/MPEG media support.");
         }
 
         String pluginPath = vlcDirectory.resolve("plugins").toAbsolutePath().toString();
@@ -57,19 +57,19 @@ final class LibVlcPlayer implements AutoCloseable {
 
         String[] options = {"--ignore-config", "--no-video-title-show", "--plugin-path=" + pluginPath};
         Pointer instance = api.libvlc_new(options.length, options);
-        if (instance == null) throw new IOException("libVLC konnte nicht initialisiert werden.");
+        if (instance == null) throw new IOException("libVLC could not be initialized.");
 
         Pointer media = api.libvlc_media_new_path(instance, file.toAbsolutePath().toString());
         if (media == null) {
             api.libvlc_release(instance);
-            throw new IOException("libVLC konnte die Videodatei nicht öffnen.");
+            throw new IOException("libVLC could not open the video file.");
         }
 
         Pointer player = api.libvlc_media_player_new_from_media(media);
         if (player == null) {
             api.libvlc_media_release(media);
             api.libvlc_release(instance);
-            throw new IOException("libVLC konnte keinen Videoplayer erstellen.");
+            throw new IOException("libVLC could not create a video player.");
         }
 
         AtomicReference<Pointer> hwndReference = new AtomicReference<>();
@@ -79,7 +79,7 @@ final class LibVlcPlayer implements AutoCloseable {
             api.libvlc_media_player_release(player);
             api.libvlc_media_release(media);
             api.libvlc_release(instance);
-            throw new IOException("Das Videoanzeigefenster konnte nicht initialisiert werden.");
+            throw new IOException("The video display window could not be initialized.");
         }
         api.libvlc_media_player_set_hwnd(player, hwnd);
         return new LibVlcPlayer(api, instance, media, player);
