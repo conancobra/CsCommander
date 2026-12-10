@@ -494,11 +494,17 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
     /** Toggles media playback (play/pause). */
     public void togglePlay() {
         if (mediaPlayer != null) {
-            if (mediaPlayer.getStatus() == MediaPlayer.Status.PLAYING
-                    || mediaPlayer.getStatus() == MediaPlayer.Status.PAUSED) {
+            if (mediaPlayer.getStatus() == MediaPlayer.Status.PLAYING) {
                 mediaPlayer.pause();
             } else {
                 mediaPlayer.play();
+            }
+        }
+        if (vlcMediaPlayer != null) {
+            if (vlcMediaPlayer.isPlaying()) {
+                vlcMediaPlayer.pause();
+            } else {
+                vlcMediaPlayer.play();
             }
         }
     }

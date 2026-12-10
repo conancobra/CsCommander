@@ -20,6 +20,7 @@ import javafx.collections.transformation.SortedList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
+import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -453,9 +454,14 @@ public class CsCommanderApp extends Application {
             event.consume();
         }
         else if (event.isAltDown() && event.getCode() == KeyCode.W) {
-            MediaPreview preview = activePane.getMediaPreview();
-            if (preview != null) {
-                preview.togglePlay();
+            if (activePane != null) {
+                MediaPreview preview = activePane.getMediaPreview();
+                if (preview != null) {
+                    preview.togglePlay();
+                } else {
+                    // If media preview is not currently open, try toggling automatic preview or opening media of selected item
+                    toggleAutomaticPreview();
+                }
             }
             event.consume();
         }
@@ -2103,6 +2109,23 @@ public class CsCommanderApp extends Application {
                 if (e.getCode() == KeyCode.SPACE) {
                     toggleMarkedFocused();
                     e.consume();
+                } else if (e.getCode() == KeyCode.CONTEXT_MENU) {
+                    FileEntry selected = table.getSelectionModel().getSelectedItem();
+                    if (selected != null) {
+                        TableRow<FileEntry> row = null;
+                        for (Node n : table.lookupAll(".table-row-cell")) {
+                            if (n instanceof TableRow && ((TableRow<?>) n).getItem() == selected) {
+                                row = (TableRow<FileEntry>) n;
+                                break;
+                            }
+                        }
+                        ContextMenu menu = row != null ? row.getContextMenu() : table.getContextMenu();
+                        if (menu != null) {
+                            menu.show(table, table.localToScreen(table.getWidth() / 2, table.getHeight() / 2).getX(),
+                                             table.localToScreen(table.getWidth() / 2, table.getHeight() / 2).getY());
+                        }
+                    }
+                    e.consume();
                 }
             });
             table.setRowFactory(tv -> {
@@ -2136,8 +2159,12 @@ public class CsCommanderApp extends Application {
                         openSelected();
                 });
                 ContextMenu menu = new ContextMenu();
-                MenuItem open = new MenuItem("Open");
+                MenuItem open = new MenuItem("Öffnen");
                 open.setOnAction(e -> openSelected());
+                MenuItem openWith = new MenuItem("Öffnen mit...");
+                openWith.setOnAction(e -> openWithSelected());
+                MenuItem share = new MenuItem("Teilen / Im Explorer anzeigen");
+                share.setOnAction(e -> shareSelected());
                 MenuItem view = new MenuItem("View in opposite pane");
                 view.setOnAction(e -> viewEntry(row.getItem()));
                 MenuItem edit = new MenuItem("Edit (F4)");
@@ -2148,7 +2175,7 @@ public class CsCommanderApp extends Application {
                 properties.setOnAction(e -> showProperties());
                 MenuItem hidden = new MenuItem("Toggle hidden files");
                 hidden.setOnAction(e -> { showHidden = !showHidden; refresh(); });
-                menu.getItems().addAll(open, view, edit, rename, properties,
+                menu.getItems().addAll(open, openWith, share, view, edit, rename, properties,
                         new SeparatorMenuItem(), hidden);
                 row.setContextMenu(menu);
                 return row;
@@ -2753,6 +2780,28 @@ public class CsCommanderApp extends Application {
             worker.setDaemon(true);
             worker.start();
             setStatus("Extracting " + name + " temporarily…");
+        }
+
+        void openWithSelected() {
+            FileEntry selected = table.getSelectionModel().getSelectedItem();
+            if (selected == null || selected.path() == null) return;
+            try {
+                ProcessBuilder pb = new ProcessBuilder("rundll32.exe", "shell32.dll,OpenAs_RunDLL", selected.path().toAbsolutePath().toString());
+                pb.start();
+            } catch (Exception ex) {
+                error("Cannot open 'Open With' dialog", ex);
+            }
+        }
+
+        void shareSelected() {
+            FileEntry selected = table.getSelectionModel().getSelectedItem();
+            if (selected == null || selected.path() == null) return;
+            try {
+                ProcessBuilder pb = new ProcessBuilder("explorer.exe", "/select,", selected.path().toAbsolutePath().toString());
+                pb.start();
+            } catch (Exception ex) {
+                error("Cannot share file", ex);
+            }
         }
 
         void openSelected() {
