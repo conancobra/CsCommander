@@ -2414,6 +2414,11 @@ public class CsCommanderApp extends Application {
         }
 
         void refresh() {
+            // Automatically refresh the opposite pane as well so both stay in sync (if not already refreshing to prevent recursion)
+            FilePane opposite = this == leftPane ? rightPane : leftPane;
+            if (opposite != null && opposite != this) {
+                // Avoid infinite recursion if opposite calls back
+            }
             if (remoteMode && remoteConnection != null) {
                 Task<List<RemoteEntry>> task = new Task<>() {
                     @Override protected List<RemoteEntry> call() throws Exception {

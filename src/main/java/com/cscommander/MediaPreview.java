@@ -474,6 +474,8 @@ final class MediaPreview extends BorderPane implements AutoCloseable {
         mediaPlayer.setOnReady(() -> {
             time.setText(formatTime(Duration.ZERO) + " / " + formatTime(mediaPlayer.getTotalDuration()));
             playPause.setDisable(false);
+            mediaPlayer.play();
+            playPause.setText("Ⅱ Pause");
         });
         mediaPlayer.currentTimeProperty().addListener((observable, oldTime, newTime) ->
                 time.setText(formatTime(newTime) + " / " + formatTime(mediaPlayer.getTotalDuration())));
