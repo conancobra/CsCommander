@@ -2736,8 +2736,23 @@ public class CsCommanderApp extends Application {
                 enterArchive(path, false);
             }
             else {
-                try { java.awt.Desktop.getDesktop().open(path.toFile()); }
-                catch (Exception ex) { error("Cannot open file", ex); }
+                try {
+                    String pathStr = path.toAbsolutePath().toString();
+                    String name = path.getFileName().toString();
+                    int dot = name.lastIndexOf('.');
+                    String ext = dot < 0 ? "" : name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT);
+                    if (ext.equals("exe") || ext.equals("bat") || ext.equals("cmd") || ext.equals("com") || ext.equals("lnk")) {
+                        new ProcessBuilder("cmd.exe", "/c", "start", "", pathStr).start();
+                    } else {
+                        java.awt.Desktop.getDesktop().open(path.toFile());
+                    }
+                } catch (Exception ex) {
+                    try {
+                        java.awt.Desktop.getDesktop().open(path.toFile());
+                    } catch (Exception ex2) {
+                        error("Cannot open file", ex2);
+                    }
+                }
             }
         }
 
@@ -2856,7 +2871,54 @@ public class CsCommanderApp extends Application {
                 info("Select a file to edit.");
                 return;
             }
-            if (isBrowsingArchive() || remoteMode || selected.archive() || selected.remote()) {
+
+            if (remoteMode && remoteConnection != null) {
+                String remotePath = selected.remotePath();
+                String name = selected.name();
+                Task<Void> task = new Task<>() {
+                    @Override protected Void call() throws Exception {
+                        Path tempFile = Files.createTempFile("cscommander-ftp-edit-", "-" + name);
+                        tempFile.toFile().deleteOnExit();
+                        remoteConnection.download(remotePath, tempFile);
+                        
+                        long lastModifiedBefore = Files.getLastModifiedTime(tempFile).toMillis();
+                        
+                        java.awt.Desktop desktop = java.awt.Desktop.getDesktop();
+                        try {
+                            desktop.edit(tempFile.toFile());
+                        } catch (Exception ex) {
+                            // Fallback to desktop open or notepad if no edit action is registered for extension (like .json)
+                            try {
+                                desktop.open(tempFile.toFile());
+                            } catch (Exception ex2) {
+                                new ProcessBuilder("notepad.exe", tempFile.toAbsolutePath().toString()).start();
+                            }
+                        }
+                        
+                        long lastModified = lastModifiedBefore;
+                        int checks = 0;
+                        while (checks < 86400 && Files.exists(tempFile)) {
+                            Thread.sleep(2000);
+                            long currentModified = Files.getLastModifiedTime(tempFile).toMillis();
+                            if (currentModified != lastModified) {
+                                lastModified = currentModified;
+                                remoteConnection.upload(tempFile, remotePath);
+                                javafx.application.Platform.runLater(() -> setStatus("FTP: " + name + " erfolgreich aktualisiert und hochgeladen."));
+                            }
+                            checks++;
+                        }
+                        return null;
+                    }
+                };
+                task.setOnFailed(e -> error("FTP file edit failed", new IOException(String.valueOf(task.getException()))));
+                Thread worker = new Thread(task, "ftp-edit-worker");
+                worker.setDaemon(true);
+                worker.start();
+                setStatus("Downloading " + name + " for editing...");
+                return;
+            }
+
+            if (isBrowsingArchive() || selected.archive()) {
                 info("Copy the file to a local panel before editing it.");
                 return;
             }
