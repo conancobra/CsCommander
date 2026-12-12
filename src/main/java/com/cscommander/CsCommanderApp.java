@@ -2068,6 +2068,20 @@ public class CsCommanderApp extends Application {
             driveSelector.setOnAction(e -> {
                 DriveEntry selectedDrive = driveSelector.getValue();
                 if (remoteMode || selectedDrive == null) return;
+
+                // If the other pane is already showing the same drive, follow
+                // its current directory instead of restoring this pane's own
+                // last directory for that drive.
+                FilePane other = this == leftPane ? rightPane : leftPane;
+                if (other != null && !other.remoteMode && !other.isBrowsingArchive()
+                        && other.currentDirectory != null
+                        && other.currentDirectory.startsWith(selectedDrive.root())) {
+                    if (!other.currentDirectory.equals(currentDirectory)) {
+                        navigate(other.currentDirectory);
+                    }
+                    return;
+                }
+
                 if (!currentDirectory.startsWith(selectedDrive.root())) {
                     navigate(restoreDriveDirectory(selectedDrive.root()));
                 }

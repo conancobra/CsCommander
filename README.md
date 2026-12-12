@@ -24,6 +24,8 @@ The project is currently in beta.
 - Sort by name, extension, size, or modified date. The selected column and
   direction are global: they apply to both panels and every folder, and are
   remembered across refreshes and restarts.
+- Selecting a drive in one panel follows the other panel's current folder when
+  that panel is already on the same drive.
 - When you leave a folder, the cursor stays on the folder you came from.
 - Show hidden files and folders by default. Toggle their visibility from a
   file row's context menu.

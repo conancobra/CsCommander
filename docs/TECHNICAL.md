@@ -343,8 +343,9 @@ Markierungen sind unabhängig von der Tabellenauswahl:
 - `Backspace` oder `↑`: Elternverzeichnis.
 - Pfadfeld: direkte Eingabe eines lokalen Pfads oder Remote-Pfads; bei
   Archiven schreibgeschützt.
-- Laufwerksauswahl: wechselt das Laufwerk und stellt das zuletzt verwendete
-  Verzeichnis dieses Laufwerks wieder her.
+- Laufwerksauswahl: Zeigt das andere Panel dasselbe Laufwerk, wird dessen
+  aktuelles Verzeichnis übernommen. Andernfalls wird das zuletzt verwendete
+  Verzeichnis dieses Laufwerks im aktuellen Panel wiederhergestellt.
 - `…`: lokalen Ordner auswählen.
 - `↻`: neu laden.
 - `Tab`: Panel wechseln.

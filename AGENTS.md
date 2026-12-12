@@ -85,6 +85,8 @@ the service packages. Add tests for destructive operations and path edge cases.
 - Keep the column header `Ext` (not `Extension`).
 - Do not add a resource bundle unless the project explicitly adopts i18n.
 - Keep the classic dual-pane layout and the dark frame / yellow-button style.
+- Drive selection: if the other pane already shows the selected drive, adopt
+  its current directory instead of this pane's saved directory for that drive.
 
 ### F3 preview
 
