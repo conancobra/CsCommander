@@ -45,7 +45,7 @@ final class LibVlcPlayer implements AutoCloseable {
 
         String pluginPath = vlcDirectory.resolve("plugins").toAbsolutePath().toString();
         if (!Files.isDirectory(Path.of(pluginPath))) {
-            throw new IOException("Der VLC-Pluginordner fehlt: " + pluginPath);
+            throw new IOException("The VLC plugin folder is missing: " + pluginPath);
         }
 
         // Make libvlc.dll and its sibling native DLLs discoverable before JNA loads it.

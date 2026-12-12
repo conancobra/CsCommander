@@ -708,7 +708,7 @@ public class CsCommanderApp extends Application {
         boolean downloading = source.remoteMode;
         Dialog<Void> transferDialog = new Dialog<>();
         transferDialog.initModality(javafx.stage.Modality.NONE);
-        transferDialog.setTitle("Datentransfer");
+        transferDialog.setTitle("Data transfer");
         transferDialog.setHeaderText(downloading ? "Downloading files…" : "Uploading files…");
 
         Label currentFileLabel = new Label("File: preparing…");
@@ -899,8 +899,8 @@ public class CsCommanderApp extends Application {
                 for (String relative : all) {
                     SyncFile l = localFiles.get(relative), r = remoteFiles.get(relative);
                     String state;
-                    if (l == null) state = "Nur FTP";
-                    else if (r == null) state = "Nur lokal";
+                    if (l == null) state = "FTP only";
+                    else if (r == null) state = "Local only";
                     else if (l.size != r.size) state = "Different (size)";
                     else if (l.modified > 0 && r.modified > 0
                             && Math.abs(l.modified - r.modified) > 120_000L) state = "Check (date)";
@@ -947,7 +947,7 @@ public class CsCommanderApp extends Application {
         include.setPrefWidth(85);
         TableColumn<SyncRow, String> path = new TableColumn<>("File / relative path");
         path.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().path));
-        TableColumn<SyncRow, String> state = new TableColumn<>("Ergebnis");
+        TableColumn<SyncRow, String> state = new TableColumn<>("Result");
         state.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().state));
         TableColumn<SyncRow, String> localSize = new TableColumn<>("Local");
         localSize.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().localSize));
@@ -1134,8 +1134,8 @@ public class CsCommanderApp extends Application {
                     SyncFile l = leftFiles.get(relative);
                     SyncFile r = rightFiles.get(relative);
                     String state;
-                    if (l == null) state = "Nur rechts";
-                    else if (r == null) state = "Nur links";
+                    if (l == null) state = "Right only";
+                    else if (r == null) state = "Left only";
                     else if (l.size != r.size) state = "Different (size)";
                     else if (Math.abs(l.modified - r.modified) > 2000L) state = "Different (date)";
                     else state = "Identical";
@@ -1158,7 +1158,7 @@ public class CsCommanderApp extends Application {
 
     private void compareFilesByContent() {
         if (leftPane.remoteMode || rightPane.remoteMode) {
-            error("Inhaltsvergleich", new IOException("This pilot only supports local folders for now."));
+            error("Content comparison", new IOException("This pilot only supports local folders for now."));
             return;
         }
 
@@ -1180,9 +1180,9 @@ public class CsCommanderApp extends Application {
                     SyncFile r = rightFiles.get(relative);
 
                     if (l == null) {
-                        result.add(new String[]{relative, "Nur rechts"});
+                        result.add(new String[]{relative, "Right only"});
                     } else if (r == null) {
-                        result.add(new String[]{relative, "Nur links"});
+                        result.add(new String[]{relative, "Left only"});
                     } else if (l.directory || r.directory) {
                         continue;
                     } else if (Files.mismatch(l.path, r.path) == -1L) {
@@ -1203,7 +1203,7 @@ public class CsCommanderApp extends Application {
                     new javafx.beans.property.SimpleStringProperty(data.getValue()[0]));
             pathColumn.setPrefWidth(420);
 
-            TableColumn<String[], String> resultColumn = new TableColumn<>("Ergebnis");
+            TableColumn<String[], String> resultColumn = new TableColumn<>("Result");
             resultColumn.setCellValueFactory(data ->
                     new javafx.beans.property.SimpleStringProperty(data.getValue()[1]));
             resultColumn.setPrefWidth(190);
@@ -1223,8 +1223,8 @@ public class CsCommanderApp extends Application {
 
             long identical = rows.stream().filter(r -> "Identical".equals(r[1])).count();
             long different = rows.stream().filter(r -> "Different content".equals(r[1])).count();
-            long leftOnly = rows.stream().filter(r -> "Nur links".equals(r[1])).count();
-            long rightOnly = rows.stream().filter(r -> "Nur rechts".equals(r[1])).count();
+            long leftOnly = rows.stream().filter(r -> "Left only".equals(r[1])).count();
+            long rightOnly = rows.stream().filter(r -> "Right only".equals(r[1])).count();
 
             Dialog<Void> dialog = new Dialog<>();
             dialog.setTitle("File Sync");
@@ -1232,8 +1232,8 @@ public class CsCommanderApp extends Application {
             dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
             Label summary = new Label("Identical: " + identical
                     + " | Different: " + different
-                    + " | Nur links: " + leftOnly
-                    + " | Nur rechts: " + rightOnly);
+                    + " | Left only: " + leftOnly
+                    + " | Right only: " + rightOnly);
             VBox content = new VBox(10, summary, table);
             content.setPrefSize(680, 420);
             dialog.getDialogPane().setContent(content);
@@ -1326,7 +1326,7 @@ public class CsCommanderApp extends Application {
 
             Dialog<Void> dialog = new Dialog<>();
             dialog.setTitle("File differences");
-            dialog.setHeaderText(differentLines.size() + " unterschiedliche Zeilen – rot markiert");
+            dialog.setHeaderText(differentLines.size() + " different lines - marked in red");
             dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
             dialog.getDialogPane().setContent(comparison);
             dialog.getDialogPane().setPrefSize(1100, 650);
@@ -1463,7 +1463,7 @@ public class CsCommanderApp extends Application {
                     return null;
                 }
             };
-            contentTask.setOnSucceeded(done -> { update.run(); setStatus("Inhaltsvergleich abgeschlossen."); });
+            contentTask.setOnSucceeded(done -> { update.run(); setStatus("Content comparison complete."); });
             contentTask.setOnFailed(done -> error("Content comparison failed",
                     new IOException(String.valueOf(contentTask.getException().getMessage()))));
             Thread worker = new Thread(contentTask, "directory-content-compare");
@@ -1514,7 +1514,7 @@ public class CsCommanderApp extends Application {
                 @Override protected Void call() throws Exception {
                     int done = 0;
                     for (SyncRow row : selected) {
-                        updateMessage("Kopiere: " + row.path);
+                        updateMessage("Copying: " + row.path);
                         boolean leftToRight = "Left → Right".equals(row.getDirection());
                         Path source = (leftToRight ? row.local : row.remote).path;
                         Path targetRoot = leftToRight ? rightRoot : leftRoot;
@@ -2043,6 +2043,14 @@ public class CsCommanderApp extends Application {
         }
         private boolean showHidden = true;
         private boolean focusParentAfterRefresh;
+        private Path focusPathAfterRefresh;
+        private String focusRemotePathAfterRefresh;
+        private String focusArchivePathAfterRefresh;
+        private boolean restoringSortOrder;
+        private TableColumn<FileEntry, String> nameColumn;
+        private TableColumn<FileEntry, String> extensionColumn;
+        private TableColumn<FileEntry, Long> sizeColumn;
+        private TableColumn<FileEntry, Long> modifiedColumn;
         private final Set<Path> markedPaths = new LinkedHashSet<>();
         private final Set<String> markedRemotePaths = new LinkedHashSet<>();
         private final Set<String> markedArchivePaths = new LinkedHashSet<>();
@@ -2172,6 +2180,11 @@ public class CsCommanderApp extends Application {
             });
             modified.setPrefWidth(145);
 
+            nameColumn = name;
+            extensionColumn = extension;
+            sizeColumn = size;
+            modifiedColumn = modified;
+
             table.getColumns().addAll(name, extension, size, modified);
             name.setComparator(String.CASE_INSENSITIVE_ORDER);
             extension.setComparator(String.CASE_INSENSITIVE_ORDER);
@@ -2194,6 +2207,14 @@ public class CsCommanderApp extends Application {
                 return true;
             });
             table.setItems(sortedEntries);
+            restoreSortOrder();
+            table.getSortOrder().addListener(
+                    (javafx.collections.ListChangeListener<TableColumn<FileEntry, ?>>) change -> saveSortOrder());
+            List<TableColumn<FileEntry, ?>> sortableColumns =
+                    List.of(nameColumn, extensionColumn, sizeColumn, modifiedColumn);
+            for (TableColumn<FileEntry, ?> sortable : sortableColumns) {
+                sortable.sortTypeProperty().addListener((obs, oldValue, newValue) -> saveSortOrder());
+            }
             table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
             table.getSelectionModel().selectedItemProperty().addListener((obs, oldItem, newItem) ->
                     showSelectedMediaInOtherPane(newItem));
@@ -2516,6 +2537,7 @@ public class CsCommanderApp extends Application {
 
         private void leaveArchive() {
             if (!archiveDirectory.isEmpty()) {
+                focusArchivePathAfterRefresh = archiveDirectory;
                 int slash = archiveDirectory.lastIndexOf('/');
                 archiveDirectory = slash < 0 ? "" : archiveDirectory.substring(0, slash);
                 markedArchivePaths.clear();
@@ -2523,6 +2545,7 @@ public class CsCommanderApp extends Application {
                 return;
             }
             if (archiveLoadTask != null && !archiveLoadTask.isDone()) archiveLoadTask.cancel();
+            Path leavingArchive = archivePath;
             deleteTemporaryArchive(archivePath, archiveTemporary);
             if (!archiveHistory.isEmpty()) {
                 ArchiveState previous = archiveHistory.pop();
@@ -2535,6 +2558,9 @@ public class CsCommanderApp extends Application {
                 archiveIndex = null;
                 archiveDirectory = "";
                 archiveTemporary = false;
+                // Returning to the local listing: put the cursor back on the
+                // archive file that was just closed.
+                focusPathAfterRefresh = leavingArchive;
             }
             archiveLoadTask = null;
             markedArchivePaths.clear();
@@ -2576,6 +2602,7 @@ public class CsCommanderApp extends Application {
                     remoteDirectory = remoteConnection.currentDirectory();
                     updatePathFieldDisplay();
                     driveSelector.setDisable(true);
+                    table.sort();
                     restoreParentFocusIfNeeded();
                     setStatus("FTP: " + remoteDirectory + " — " + entries.size() + " item(s)");
                 });
@@ -2600,6 +2627,7 @@ public class CsCommanderApp extends Application {
                     }
                     setStatus("Archive: " + archivePath.getFileName()
                             + (archiveDirectory.isEmpty() ? "" : " / " + archiveDirectory));
+                    table.sort();
                     restoreParentFocusIfNeeded();
                     return;
                 }
@@ -2654,6 +2682,7 @@ public class CsCommanderApp extends Application {
                 browseButton.setDisable(false);
                 pathField.setEditable(true);
                 updateDriveSelection();
+                table.sort();
                 restoreParentFocusIfNeeded();
             } catch (IOException ex) { error("Cannot read directory", ex); }
         }
@@ -2751,18 +2780,100 @@ public class CsCommanderApp extends Application {
         }
 
         private void restoreParentFocusIfNeeded() {
-            if (!focusParentAfterRefresh) return;
+            boolean focusParent = focusParentAfterRefresh;
+            Path targetPath = focusPathAfterRefresh;
+            String targetRemote = focusRemotePathAfterRefresh;
+            String targetArchive = focusArchivePathAfterRefresh;
+            if (!focusParent && targetPath == null && targetRemote == null && targetArchive == null) return;
+
             focusParentAfterRefresh = false;
-            for (int i = 0; i < table.getItems().size(); i++) {
-                FileEntry item = table.getItems().get(i);
-                if (item.isParent()) {
-                    table.getSelectionModel().clearAndSelect(i);
-                    table.getFocusModel().focus(i);
-                    table.scrollTo(i);
-                    table.requestFocus();
-                    break;
+            focusPathAfterRefresh = null;
+            focusRemotePathAfterRefresh = null;
+            focusArchivePathAfterRefresh = null;
+
+            ObservableList<FileEntry> items = table.getItems();
+            int index = -1;
+            for (int i = 0; i < items.size(); i++) {
+                FileEntry item = items.get(i);
+                if (item.isParent()) continue;
+                if (targetPath != null && targetPath.equals(item.path())) { index = i; break; }
+                if (targetRemote != null && targetRemote.equals(item.remotePath())) { index = i; break; }
+                if (targetArchive != null && targetArchive.equals(item.archiveEntryPath())) { index = i; break; }
+            }
+            // Fall back to the ".." row when the previous child is no longer listed.
+            if (index < 0 && (focusParent || targetPath != null || targetRemote != null || targetArchive != null)) {
+                for (int i = 0; i < items.size(); i++) {
+                    if (items.get(i).isParent()) { index = i; break; }
                 }
             }
+            if (index < 0) return;
+            table.getSelectionModel().clearAndSelect(index);
+            table.getFocusModel().focus(index);
+            table.scrollTo(index);
+            table.requestFocus();
+        }
+
+        private void restoreSortOrder() {
+            applySortOrderSetting(
+                    directoryPreferences.get("sort.column", ""),
+                    directoryPreferences.get("sort.direction", "ASCENDING"));
+        }
+
+        private void applySortOrderSetting(String columnKey, String direction) {
+            TableColumn<FileEntry, ?> column = sortColumn(columnKey);
+            restoringSortOrder = true;
+            try {
+                if (column == null) {
+                    table.getSortOrder().clear();
+                } else {
+                    column.setSortType("DESCENDING".equals(direction)
+                            ? TableColumn.SortType.DESCENDING : TableColumn.SortType.ASCENDING);
+                    table.getSortOrder().setAll(column);
+                }
+            } finally {
+                restoringSortOrder = false;
+            }
+        }
+
+        private TableColumn<FileEntry, ?> sortColumn(String key) {
+            return switch (key) {
+                case "name" -> nameColumn;
+                case "extension" -> extensionColumn;
+                case "size" -> sizeColumn;
+                case "modified" -> modifiedColumn;
+                default -> null;
+            };
+        }
+
+        private void saveSortOrder() {
+            if (restoringSortOrder) return;
+            List<TableColumn<FileEntry, ?>> order = table.getSortOrder();
+            String key;
+            String direction;
+            if (order.isEmpty()) {
+                key = "";
+                direction = "";
+            } else {
+                TableColumn<FileEntry, ?> column = order.get(0);
+                key = switch (column.getText()) {
+                    case "Name" -> "name";
+                    case "Ext" -> "extension";
+                    case "Size" -> "size";
+                    case "Modified" -> "modified";
+                    default -> "";
+                };
+                direction = column.getSortType().name();
+            }
+            // The sort choice is global: one setting shared by both panes and
+            // every directory.
+            directoryPreferences.put("sort.column", key);
+            directoryPreferences.put("sort.direction", direction);
+            applySortOrderToOtherPane(key, direction);
+        }
+
+        private void applySortOrderToOtherPane(String columnKey, String direction) {
+            FilePane other = this == leftPane ? rightPane : leftPane;
+            if (other != null && other != this) other.applySortOrderSetting(columnKey, direction);
         }
 
         void navigate(Path path) {
@@ -3112,17 +3223,18 @@ public class CsCommanderApp extends Application {
             }
             if (remoteMode) {
                 if (!remoteDirectory.equals("/")) {
+                    String leavingDirectory = remoteDirectory;
                     int end = remoteDirectory.endsWith("/") ? remoteDirectory.length() - 1 : remoteDirectory.length();
                     int slash = remoteDirectory.lastIndexOf('/', end - 1);
                     remoteDirectory = slash <= 0 ? "/" : remoteDirectory.substring(0, slash);
-                    focusParentAfterRefresh = true;
+                    focusRemotePathAfterRefresh = leavingDirectory;
                     refresh();
                 }
                 return;
             }
             Path parent = currentDirectory.getParent();
             if (parent != null) {
-                focusParentAfterRefresh = true;
+                focusPathAfterRefresh = currentDirectory;
                 navigate(parent);
             }
         }
